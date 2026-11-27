@@ -192,7 +192,7 @@
   function docEditor(cfg) {
     let lines = cfg.lines ? cfg.lines.slice() : [];
     const items = Store.where("items", i => i.status === "active");
-    const expAccts = Store.where("accounts", a => !a.is_header && (a.type === "Expense" || a.code === "1300"));
+    const expAccts = Store.where("accounts", a => a.is_active !== 0 && !a.is_header && (a.type === "Expense" || a.code === "1300"));
     const taxes = Store.all("taxcodes");
     const h = cfg.header || {};
 
@@ -711,7 +711,7 @@
       { name: "sell_price", label: "ລາຄາຂາຍ", type: "number", col: "col-span-1" }, { name: "buy_price", label: "ລາຄາຊື້", type: "number", col: "col-span-1" },
       { name: "reorder_point", label: "ຈຸດສັ່ງຊື້ໃໝ່", type: "number", col: "col-span-1" },
       { name: "tax_code", label: "ລະຫັດ VAT", type: "select", options: Store.all("taxcodes").map(t => ({ value: t.id, label: t.name })), col: "col-span-1" },
-      ...[["income_account", "ບັນຊີລາຍຮັບ", "Revenue"], ["cogs_account", "ບັນຊີຕົ້ນທຶນຂາຍ", "Expense"], ["inventory_account", "ບັນຊີສິນຄ້າຄົງເຫຼືອ", "Asset"]].map(([name, label, type]) => ({ name, label, type: "select", col: "col-span-1", options: Store.where("accounts", a => a.type === type && !a.is_header).map(a => ({ value: a.code, label: a.code + " " + a.name })) }))
+      ...[["income_account", "ບັນຊີລາຍຮັບ", "Revenue"], ["cogs_account", "ບັນຊີຕົ້ນທຶນຂາຍ", "Expense"], ["inventory_account", "ບັນຊີສິນຄ້າຄົງເຫຼືອ", "Asset"]].map(([name, label, type]) => ({ name, label, type: "select", col: "col-span-1", options: Store.where("accounts", a => a.type === type && !a.is_header && a.is_active !== 0).map(a => ({ value: a.code, label: a.code + " " + a.name })) }))
     ], it || { type: "stock", uom: "ອັນ", sell_price: 0, buy_price: 0, reorder_point: 0, tax_code: "tax_out10", income_account: Acc.PA("REV"), cogs_account: Acc.PA("COGS"), inventory_account: Acc.PA("INV") }, (d, close) => {
       if (!d.name) return UI.toast("ໃສ່ຊື່", "warn");
       if (it) Store.update("items", it.id, d);
@@ -751,7 +751,7 @@
   function gl() {
     let tab = "coa";
     function render() {
-      view().innerHTML = UI.pageHead("ບັນຊີແຍກປະເພດ", "General Ledger", `<button class="btn btn-ghost" id="ptax">ອາກອນກຳໄລ</button><button class="btn btn-ghost" id="obimport">Opening Bal</button><button class="btn btn-ghost" id="jvimport">ນຳເຂົ້າປຶ້ມບັນຊີປະຈຳວັນ</button><button class="btn btn-ghost" id="coalt">ນຳເຂົ້າຜັງບັນຊີ ລາວໃຕ້ (LT)</button><button class="btn btn-ghost" id="coajw">💍 ຜັງບັນຊີ ຮ້ານເຄື່ອງປະດັບ (LT)</button><button class="btn btn-ghost" id="coaimport">Import CoA</button><button class="btn btn-primary" id="quickrec">⚡ Quick Record</button><button class="btn btn-ghost" id="coaexp">Export CoA</button><button class="btn btn-ghost" id="recur">Recurring</button><button class="btn btn-ghost" id="fxadj">FX Adjust</button><button class="btn btn-ghost" id="yearend">ປິດສິ້ນປີ</button><button class="btn btn-primary" id="je">+ ບັນທຶກ JE</button>`) +
+      view().innerHTML = UI.pageHead("ບັນຊີແຍກປະເພດ", "General Ledger", `<button class="btn btn-ghost" id="ptax">ອາກອນກຳໄລ</button><button class="btn btn-ghost" id="obimport">Opening Bal</button><button class="btn btn-ghost" id="jvimport">ນຳເຂົ້າປຶ້ມບັນຊີປະຈຳວັນ</button><button class="btn btn-ghost" id="coalt">ນຳເຂົ້າຜັງບັນຊີ ລາວໃຕ້ (LT)</button><button class="btn btn-ghost" id="coajw">💍 ຜັງບັນຊີ ຮ້ານເຄື່ອງປະດັບ (LT)</button>${profileFor() ? '<button class="btn btn-ghost" id="coapf">⚙ ປັບໃຫ້ເຂົ້າກັບທຸລະກິດ</button>' : ""}<button class="btn btn-ghost" id="coaimport">Import CoA</button><button class="btn btn-primary" id="quickrec">⚡ Quick Record</button><button class="btn btn-ghost" id="coaexp">Export CoA</button><button class="btn btn-ghost" id="recur">Recurring</button><button class="btn btn-ghost" id="fxadj">FX Adjust</button><button class="btn btn-ghost" id="yearend">ປິດສິ້ນປີ</button><button class="btn btn-primary" id="je">+ ບັນທຶກ JE</button>`) +
         `<div class="flex gap-1 mb-4 border-b border-slate-200 flex-wrap">
           ${["coa|ຜັງບັນຊີ", "tb|Trial Balance", "journal|Journal", "pl|ກຳໄລ-ຂາດທຶນ", "bs|ໃບດຸ່ນດ່ຽງ"].map(t => { const [k, l] = t.split("|"); return `<span class="tab ${tab === k ? "active" : ""}" data-tab="${k}">${l}</span>`; }).join("")}
         </div><div id="glbody"></div>`;
@@ -767,6 +767,7 @@
       view().querySelector("#coaimport").onclick = () => importCoaCSV();
       view().querySelector("#coalt").onclick = () => importCoaLT();
       view().querySelector("#coajw").onclick = () => importCoaJewelry();
+      const pf = view().querySelector("#coapf"); if (pf) pf.onclick = () => profileModal();
       view().querySelector("#jvimport").onclick = () => JVImport.modal();
       const b = view().querySelector("#glbody");
       if (tab === "coa") b.innerHTML = glCoA();
@@ -781,7 +782,7 @@
     return UI.table([{ h: "ລະຫັດ", key: "code" }, { h: "ຊື່ບັນຊີ", render: r => (r.is_header ? "<b>" : "") + E(r.name) + (r.is_header ? "</b>" : "") }, { h: "ປະເພດ", key: "type" }, { h: "ຍອດ", cls: "num", render: r => r.is_header ? "" : M(Acc.accountBalance(r.code)) }], Store.all("accounts"));
   }
   function glTB() {
-    const rows = Store.where("accounts", a => !a.is_header).map(a => { const b = Acc.accountBalance(a.code); const dr = (a.type === "Asset" || a.type === "Expense") ? b : 0; const cr = (a.type === "Asset" || a.type === "Expense") ? 0 : b; return { a, dr: dr > 0 ? dr : (dr < 0 ? 0 : 0), cr: cr > 0 ? cr : 0, raw: b }; }).filter(x => x.raw !== 0);
+    const rows = Store.where("accounts", a => a.is_active !== 0 && !a.is_header).map(a => { const b = Acc.accountBalance(a.code); const dr = (a.type === "Asset" || a.type === "Expense") ? b : 0; const cr = (a.type === "Asset" || a.type === "Expense") ? 0 : b; return { a, dr: dr > 0 ? dr : (dr < 0 ? 0 : 0), cr: cr > 0 ? cr : 0, raw: b }; }).filter(x => x.raw !== 0);
     let td = 0, tc = 0; rows.forEach(r => { if (r.raw >= 0) { if (r.a.type === "Asset" || r.a.type === "Expense") td += r.raw; else tc += r.raw; } });
     const body = rows.map(r => { const isDr = (r.a.type === "Asset" || r.a.type === "Expense"); const v = Math.abs(r.raw); return `<tr><td>${E(r.a.code)}</td><td>${E(r.a.name)}</td><td class="num">${isDr ? M(v) : ""}</td><td class="num">${!isDr ? M(v) : ""}</td></tr>`; }).join("");
     return `<div class="card overflow-hidden"><table class="data"><thead><tr><th>ລະຫັດ</th><th>ບັນຊີ</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead><tbody>${body}<tr class="font-bold bg-slate-50"><td colspan=2>ລວມ</td><td class="num">${M(td)}</td><td class="num">${M(tc)}</td></tr></tbody></table></div>
@@ -810,12 +811,12 @@
     const assets = Acc.sumByType("Asset"), liab = Acc.sumByType("Liability"), eq = Acc.sumByType("Equity"), ni = Acc.plData().net;
     const totalEq = eq + ni;
     return `<div class="grid md:grid-cols-2 gap-4">
-      <div class="card p-5"><h3 class="font-semibold mb-3">ຊັບສິນ (Assets)</h3>${Store.where("accounts", a => a.type === "Asset" && !a.is_header).map(a => plRow(a.name, Acc.accountBalance(a.code))).join("")}${plRow("ລວມຊັບສິນ", assets, true)}</div>
-      <div class="card p-5"><h3 class="font-semibold mb-3">ໜີ້ສິນ & ທຶນ</h3>${Store.where("accounts", a => a.type === "Liability" && !a.is_header).map(a => plRow(a.name, Acc.accountBalance(a.code))).join("")}${plRow("ກຳໄລສະສົມ (ງວດນີ້)", ni)}${plRow("ລວມໜີ້ສິນ+ທຶນ", liab + totalEq, true)}</div>
+      <div class="card p-5"><h3 class="font-semibold mb-3">ຊັບສິນ (Assets)</h3>${Store.where("accounts", a => a.type === "Asset" && !a.is_header && a.is_active !== 0).map(a => plRow(a.name, Acc.accountBalance(a.code))).join("")}${plRow("ລວມຊັບສິນ", assets, true)}</div>
+      <div class="card p-5"><h3 class="font-semibold mb-3">ໜີ້ສິນ & ທຶນ</h3>${Store.where("accounts", a => a.type === "Liability" && !a.is_header && a.is_active !== 0).map(a => plRow(a.name, Acc.accountBalance(a.code))).join("")}${plRow("ກຳໄລສະສົມ (ງວດນີ້)", ni)}${plRow("ລວມໜີ້ສິນ+ທຶນ", liab + totalEq, true)}</div>
       <div class="md:col-span-2 hint">${Math.abs(assets - (liab + totalEq)) < 1 ? "✔ ສົມດຸນ: A = L + E" : "⚠️ ຄວນກວດ: A ≠ L+E (ຕ່າງ " + M(assets - liab - totalEq) + ")"}</div></div>`;
   }
   function jeForm(after) {
-    const accts = Store.where("accounts", a => !a.is_header);
+    const accts = Store.where("accounts", a => a.is_active !== 0 && !a.is_header);
     let rows = [{ account: accts[0].code, debit: 0, credit: 0 }, { account: accts[1].code, debit: 0, credit: 0 }];
     function html() {
       return `<div class="grid grid-cols-2 gap-3 mb-3"><div><label class="field">ວັນທີ</label><input class="input" id="je-date" type="date" value="${UI.today()}"></div><div><label class="field">ລາຍລະອຽດ</label><input class="input" id="je-memo"></div></div>
@@ -948,7 +949,7 @@
   /* ================= 11 · BUDGET ================= */
   function budget() {
     const yr = UI.today().slice(0, 4);
-    const plAccts = Store.where("accounts", a => !a.is_header && (a.type === "Revenue" || a.type === "Expense"));
+    const plAccts = Store.where("accounts", a => a.is_active !== 0 && !a.is_header && (a.type === "Revenue" || a.type === "Expense"));
     view().innerHTML = UI.pageHead("ງົບປະມານ", "Budgeting (ປີ " + yr + ")", `<button class="btn btn-ghost" id="jobcost">Job Costing</button><button class="btn btn-ghost" id="retention">Retention</button><button class="btn btn-ghost" id="bmonthly">Monthly</button><button class="btn btn-ghost" id="bforecast">Forecast</button><button class="btn btn-ghost" id="bprefill">Pre-fill</button><button class="btn btn-ghost" id="bprojbs">Project BS</button><button class="btn btn-ghost" id="balloc">Allocation</button><button class="btn btn-ghost" id="b-imp">Import</button><button class="btn btn-ghost" id="b-exp">Export</button><button class="btn btn-ghost" id="cc">Cost Centre</button><button class="btn btn-ghost" id="proj">Project</button><button class="btn btn-primary" id="edit">✎ ຕັ້ງງົບປະມານ</button>`) +
       UI.table([
         { h: "ບັນຊີ", render: r => E(r.code + " " + r.name) },
@@ -1446,7 +1447,7 @@
   }
 
   function glReportModal() {
-    const accts = Store.where("accounts", a => !a.is_header);
+    const accts = Store.where("accounts", a => a.is_active !== 0 && !a.is_header);
     formModal("General Ledger — ເລືອກບັນຊີ", [{ name: "account", label: "ບັນຊີ", type: "select", options: accts.map(a => ({ value: a.code, label: a.code + " " + a.name })) }], {}, (d, close) => {
       close();
       const lines = [];
@@ -1512,7 +1513,7 @@
     UI.modal("ລາຍການຊ້ຳ (Recurring JE)", `<button class="btn btn-primary btn-sm mb-3" id="rc-add">+ ໃໝ່</button>
       <table class="data"><thead><tr><th>ຊື່</th><th class="num">ຍອດ</th><th>ບັນຊີ</th><th></th></tr></thead><tbody>${body || '<tr><td colspan=4 class="text-center text-slate-400 py-3">ຍັງບໍ່ມີ</td></tr>'}</tbody></table>`,
       { wide: true, onMount: (bd, close) => {
-        bd.querySelector("#rc-add").onclick = () => { const accts = Store.where("accounts", a => !a.is_header && a.type === "Expense"); formModal("Recurring ໃໝ່", [{ name: "name", label: "ຊື່ (ເຊັ່ນ ຄ່າເຊົ່າ)" }, { name: "amount", label: "ຍອດ/ເດືອນ", type: "number", col: "col-span-1" }, { name: "account", label: "ບັນຊີຄ່າໃຊ້ຈ່າຍ", type: "select", options: accts.map(a => ({ value: a.code, label: a.code + " " + a.name })), col: "col-span-1" }, { name: "auto", label: "Auto-post ທຸກເດືອນ?", type: "select", options: [{ value: "0", label: "ບໍ່ (ກົດເອງ)" }, { value: "1", label: "ແມ່ນ (ອັດຕະໂນມັດ)" }], col: "col-span-1" }, { name: "day", label: "ວັນທີ່ຂອງເດືອນ (1-28)", type: "number", col: "col-span-1" }], { auto: "0", day: 1 }, (d, c2) => { Store.insert("recurring", { name: d.name, amount: d.amount, account: d.account, auto: String(d.auto) === "1", day: Math.min(28, Math.max(1, Number(d.day) || 1)), start: Autopost.periodOf(UI.today()) }); c2(); close(); recurringModal(); }); };
+        bd.querySelector("#rc-add").onclick = () => { const accts = Store.where("accounts", a => a.is_active !== 0 && !a.is_header && a.type === "Expense"); formModal("Recurring ໃໝ່", [{ name: "name", label: "ຊື່ (ເຊັ່ນ ຄ່າເຊົ່າ)" }, { name: "amount", label: "ຍອດ/ເດືອນ", type: "number", col: "col-span-1" }, { name: "account", label: "ບັນຊີຄ່າໃຊ້ຈ່າຍ", type: "select", options: accts.map(a => ({ value: a.code, label: a.code + " " + a.name })), col: "col-span-1" }, { name: "auto", label: "Auto-post ທຸກເດືອນ?", type: "select", options: [{ value: "0", label: "ບໍ່ (ກົດເອງ)" }, { value: "1", label: "ແມ່ນ (ອັດຕະໂນມັດ)" }], col: "col-span-1" }, { name: "day", label: "ວັນທີ່ຂອງເດືອນ (1-28)", type: "number", col: "col-span-1" }], { auto: "0", day: 1 }, (d, c2) => { Store.insert("recurring", { name: d.name, amount: d.amount, account: d.account, auto: String(d.auto) === "1", day: Math.min(28, Math.max(1, Number(d.day) || 1)), start: Autopost.periodOf(UI.today()) }); c2(); close(); recurringModal(); }); };
         bd.querySelectorAll("[data-gen]").forEach(b => b.onclick = () => { try { Autopost.manual("REC_JE", b.dataset.gen, UI.today()); close(); recurringModal(); UI.toast("ສ້າງ JE ຊ້ຳສຳເລັດ", "ok"); } catch (e) { UI.toast(e.message, "warn"); } });
       }});
   }
@@ -1808,7 +1809,7 @@
   }
 
   function expenseByCategoryModal() {
-    const rows = Store.where("accounts", a => a.type === "Expense" && !a.is_header).map(a => ({ a, v: Acc.accountBalance(a.code) })).filter(x => Math.abs(x.v) > 0.5).sort((a, b) => b.v - a.v).map(x => `<tr><td>${E(x.a.code + " " + x.a.name)}</td><td class="num">${M(x.v)}</td></tr>`).join("");
+    const rows = Store.where("accounts", a => a.type === "Expense" && !a.is_header && a.is_active !== 0).map(a => ({ a, v: Acc.accountBalance(a.code) })).filter(x => Math.abs(x.v) > 0.5).sort((a, b) => b.v - a.v).map(x => `<tr><td>${E(x.a.code + " " + x.a.name)}</td><td class="num">${M(x.v)}</td></tr>`).join("");
     UI.modal("ຄ່າໃຊ້ຈ່າຍ ຕາມໝວດ", `<table class="data"><thead><tr><th>ບັນຊີ</th><th class="num">ຍອດ</th></tr></thead><tbody>${rows || '<tr><td colspan=2 class="text-center text-slate-400 py-3">ບໍ່ມີ</td></tr>'}</tbody></table>`, { wide: true });
   }
 
@@ -1840,7 +1841,7 @@
     const now = new Date(); const iso = d => d.toISOString().slice(0, 10);
     const d0 = iso(new Date(now.getFullYear(), now.getMonth() + 1, 0));
     const d1 = iso(new Date(now.getFullYear(), now.getMonth(), 0));
-    const rows = Store.where("accounts", a => !a.is_header).map(a => { const c = asOfBal(a.code, d0), p = asOfBal(a.code, d1); if (Math.abs(c) < 0.5 && Math.abs(p) < 0.5) return ""; return `<tr><td>${E(a.code + " " + a.name)}</td><td class="num">${M(c)}</td><td class="num">${M(p)}</td><td class="num">${M(c - p)}</td></tr>`; }).join("");
+    const rows = Store.where("accounts", a => a.is_active !== 0 && !a.is_header).map(a => { const c = asOfBal(a.code, d0), p = asOfBal(a.code, d1); if (Math.abs(c) < 0.5 && Math.abs(p) < 0.5) return ""; return `<tr><td>${E(a.code + " " + a.name)}</td><td class="num">${M(c)}</td><td class="num">${M(p)}</td><td class="num">${M(c - p)}</td></tr>`; }).join("");
     UI.modal("Trial Balance ປຽບທຽບ (ເດືອນນີ້ vs ເດືອນກ່ອນ)", `<table class="data"><thead><tr><th>ບັນຊີ</th><th class="num">ເດືອນນີ້</th><th class="num">ເດືອນກ່ອນ</th><th class="num">ຕ່າງ</th></tr></thead><tbody>${rows}</tbody></table>`, { wide: true });
   }
 
@@ -1859,7 +1860,7 @@
     UI.modal("ກຣາຟ 12 ເດືອນ", `<svg viewBox="0 0 ${months.length * (bw + gap) + 60} ${h + 50}" style="width:100%"><g>${bars}</g></svg><div class="hint">🟦 ລາຍຮັບ · 🟧 ລາຍຈ່າຍ</div>`, { wide: true });
   }
 
-  function typeAsOf(type, date) { return Store.where("accounts", a => a.type === type && !a.is_header).reduce((s, a) => s + asOfBal(a.code, date), 0); }
+  function typeAsOf(type, date) { return Store.where("accounts", a => a.type === type && !a.is_header && a.is_active !== 0).reduce((s, a) => s + asOfBal(a.code, date), 0); }
   function comparativeBSModal() {
     const now = new Date(); const iso = d => d.toISOString().slice(0, 10);
     const d0 = iso(new Date(now.getFullYear(), now.getMonth() + 1, 0)), d1 = iso(new Date(now.getFullYear(), now.getMonth(), 0));
@@ -1885,7 +1886,7 @@
     UI.modal("VAT Return (ລະອຽດ)", recon + `<div class="grid md:grid-cols-2 gap-4"><div><h4 class="font-semibold mb-1">Output VAT ${M(out)}</h4><table class="data"><thead><tr><th>Invoice</th><th class="num">VAT</th></tr></thead><tbody>${irows || '<tr><td colspan=2 class="text-slate-400 py-2">-</td></tr>'}</tbody></table></div><div><h4 class="font-semibold mb-1">Input VAT ${M(inp)}</h4><table class="data"><thead><tr><th>Bill</th><th class="num">VAT</th></tr></thead><tbody>${brows || '<tr><td colspan=2 class="text-slate-400 py-2">-</td></tr>'}</tbody></table></div></div><p class="text-right mt-3 font-semibold">VAT ຕ້ອງຍືນ: ${M(out - inp)}</p>`, { wide: true });
   }
 
-  function exportTrialBalanceCSV() { let csv = "code,name,type,balance\n"; Store.where("accounts", a => !a.is_header).forEach(a => { const b = Acc.accountBalance(a.code); if (Math.abs(b) > 0.5) csv += `${a.code},"${(a.name || "").replace(/"/g, "")}",${a.type},${b}\n`; }); downloadCSV("trial_balance.csv", csv); UI.toast("ດາວໂຫລດ trial_balance.csv", "ok"); }
+  function exportTrialBalanceCSV() { let csv = "code,name,type,balance\n"; Store.where("accounts", a => a.is_active !== 0 && !a.is_header).forEach(a => { const b = Acc.accountBalance(a.code); if (Math.abs(b) > 0.5) csv += `${a.code},"${(a.name || "").replace(/"/g, "")}",${a.type},${b}\n`; }); downloadCSV("trial_balance.csv", csv); UI.toast("ດາວໂຫລດ trial_balance.csv", "ok"); }
 
 
   /* ================= EXTRA FEATURES (batch 12) ================= */
@@ -1900,8 +1901,8 @@
   }
   function quickRecordForm(kind) {
     const banks = Store.all("bank_accounts");
-    const expAccts = Store.where("accounts", a => !a.is_header && a.type === "Expense");
-    const revAccts = Store.where("accounts", a => !a.is_header && a.type === "Revenue");
+    const expAccts = Store.where("accounts", a => a.is_active !== 0 && !a.is_header && a.type === "Expense");
+    const revAccts = Store.where("accounts", a => a.is_active !== 0 && !a.is_header && a.type === "Revenue");
     const labels = { receive: "ຮັບເງິນ", pay: "ຈ່າຍເງິນ", sale: "ຂາຍເງິນສົດ", buy: "ຊື້ເງິນສົດ", expense: "ຄ່າໃຊ້ຈ່າຍຄ້າງຈ່າຍ" };
     const fields = [{ name: "amount", label: "ຈຳນວນເງິນ", type: "number" }, { name: "date", label: "ວັນທີ", type: "date" }, { name: "memo", label: "ລາຍລະອຽດ" }];
     if (kind !== "expense") fields.splice(1, 0, { name: "bank", label: "ບັນຊີເງິນ", type: "select", options: banks.map(b => ({ value: b.id, label: b.name })) });
@@ -2029,7 +2030,7 @@
 
   /* ================= EXTRA FEATURES (batch 15 - budgeting) ================= */
   function monthlyBudgetModal() {
-    const accts = Store.where("accounts", a => !a.is_header && (a.type === "Revenue" || a.type === "Expense"));
+    const accts = Store.where("accounts", a => a.is_active !== 0 && !a.is_header && (a.type === "Revenue" || a.type === "Expense"));
     formModal("ງົບປະມານລາຍເດືອນ — ເລືອກບັນຊີ", [{ name: "account", label: "ບັນຊີ", type: "select", options: accts.map(a => ({ value: a.code, label: a.code + " " + a.name })) }], {}, (d, close) => { close(); monthlyGrid(d.account, UI.today().slice(0, 4)); });
   }
   function monthlyGrid(code, yr) {
@@ -2042,7 +2043,7 @@
 
   function forecastModal() {
     const yr = UI.today().slice(0, 4);
-    const accts = Store.where("accounts", a => !a.is_header && (a.type === "Revenue" || a.type === "Expense"));
+    const accts = Store.where("accounts", a => a.is_active !== 0 && !a.is_header && (a.type === "Revenue" || a.type === "Expense"));
     const body = accts.map(a => { const actual = Math.abs(Acc.accountBalance(a.code)); const annual = Store.where("budgets", x => x.account_id === a.code && (x.period === yr || String(x.period || "").indexOf(yr + "-") === 0)).reduce((s, x) => s + Number(x.amount), 0); const remaining = Math.max(0, annual - actual); return `<tr><td>${E(a.code + " " + a.name)}</td><td class="num">${M(actual)}</td><td class="num">${M(remaining)}</td><td class="num">${M(actual + remaining)}</td></tr>`; }).filter((r, i) => true).join("");
     UI.modal("Forecast (Actual YTD + Plan)", `<table class="data"><thead><tr><th>ບັນຊີ</th><th class="num">Actual YTD</th><th class="num">Plan ຄ້າງ</th><th class="num">Forecast</th></tr></thead><tbody>${body}</tbody></table>`, { wide: true });
   }
@@ -2073,7 +2074,7 @@
   function quickExpenseModal() {
     const vends = Store.all("vendors");
     // FIX v1.1: ຕັດ 5100 COGS ອອກຈາກຕົວເລືອກທຳອິດ — ຄ່າໃຊ້ຈ່າຍທົ່ວໄປບໍ່ຄວນລົງ COGS ໂດຍບໍ່ຕັ້ງໃຈ (margin ຈະເພ້ຽນ)
-    const expAccts = Store.where("accounts", a => !a.is_header && a.type === "Expense").sort((a, b) => (a.code === "5100" ? 1 : 0) - (b.code === "5100" ? 1 : 0) || String(a.code).localeCompare(String(b.code)));
+    const expAccts = Store.where("accounts", a => a.is_active !== 0 && !a.is_header && a.type === "Expense").sort((a, b) => (a.code === "5100" ? 1 : 0) - (b.code === "5100" ? 1 : 0) || String(a.code).localeCompare(String(b.code)));
     const banksQ = Store.all("bank_accounts");
     formModal("ບັນທຶກຄ່າໃຊ້ຈ່າຍ", [
       { name: "paid", label: "ຈ່າຍເງິນແລ້ວບໍ?", type: "select", options: [{ value: "now", label: "ຈ່າຍແລ້ວ — ຫັກເງິນຈາກບັນຊີ" }, { value: "later", label: "ຍັງບໍ່ຈ່າຍ — ຄ້າງຈ່າຍຜູ້ສະໜອງ" }] },
@@ -2119,6 +2120,22 @@
     });
   }
   // Chart template for a NEW company (js/coa-jewelry.js): preview, then create the company with it.
+  // business profiles (js/coa-profiles.js) that fit this company's chart template
+  function profileFor() { const t = (Store.get("settings", "company") || {}).coa_template; return t ? Object.keys(window.COA_PROFILES || {}).filter(k => COA_PROFILES[k].base === t) : null; }
+  function profileModal() {
+    const keys = profileFor() || [], cur = (Store.get("settings", "company") || {}).business_profile;
+    if (!keys.length) return UI.toast("ບໍ່ມີ profile ສຳລັບຜັງບັນຊີນີ້", "warn");
+    const k = keys[0], P = COA_PROFILES[k];
+    UI.modal("⚙ " + P.name, `<p class="hint mb-3">ເພີ່ມບັນຊີ, ປ່ຽນຊື່ບາງບັນຊີ, ເຊື່ອງບັນຊີທີ່ທຸລະກິດນີ້ບໍ່ໃຊ້ (ຍັງນັບໃນລາຍງານ), ແລະ ຈັບຄູ່ໝວດຄ່າໃຊ້ຈ່າຍ / ວິທີຈ່າຍ ຂອງ ST POS. ບໍ່ລຶບຫຍັງ — ກົດຊ້ຳກໍບໍ່ປ່ຽນ.${cur === k ? " <b>ໃຊ້ແລ້ວ</b>" : ""}</p>
+      <div class="section-title">ເພີ່ມ ${P.add.length} ບັນຊີ</div><div class="overflow-x-auto"><table class="data"><tbody>${P.add.map(r => `<tr><td style="width:90px"><b>${E(r[0])}</b></td><td>${E(r[1])}</td><td class="hint">${E(r[3])}</td></tr>`).join("")}</tbody></table></div>
+      <div class="section-title mt-3">ເຊື່ອງ ${P.hide.length} ບັນຊີ</div><p class="hint">${P.hide.map(c => E(c + " " + ((Acc.acc(c) || {}).name || ""))).join(" · ")}</p>
+      <div class="section-title mt-3">ST POS → ບັນຊີ</div><div class="overflow-x-auto"><table class="data"><tbody>${Object.keys(P.pos_exp).map(c => `<tr><td>${E(c)}</td><td>${P.pos_exp[c] === "INV" ? "ສິນຄ້າຄົງເຫຼືອ " + E(P.inventory) : P.pos_exp[c] === "SKIP" ? "ບໍ່ລົງອັດຕະໂນມັດ — ລົງທະບຽນຊັບສິນ" : E(P.pos_exp[c])}</td></tr>`).join("")}${Object.keys(P.pos_methods).map(m => `<tr><td>ຈ່າຍ: ${E(m)}</td><td>${E(P.pos_methods[m])}</td></tr>`).join("")}</tbody></table></div>
+      <div class="flex justify-end gap-2 mt-4"><button class="btn btn-ghost" data-x>ປິດ</button>${canAdmin() ? '<button class="btn btn-primary" id="pf-go">ນຳໃຊ້</button>' : ""}</div>`,
+      { wide: true, onMount: (bd, close) => {
+        bd.querySelector("[data-x]").onclick = close;
+        const go = bd.querySelector("#pf-go"); if (go) go.onclick = () => { try { const r = applyCoaProfile(k); Acc.audit("profile", "settings", "company", k); close(); UI.toast("ເພີ່ມ " + r.added + " · ປ່ຽນຊື່ " + r.renamed + " · ເຊື່ອງ " + r.hidden, "ok"); router(); } catch (e) { UI.toast(e.message, "err"); } };
+      } });
+  }
   function importCoaJewelry() {
     const tpl = window.COA_TEMPLATES.jewelry_lt, groups = [];
     tpl.accounts.forEach(r => { if (groups.indexOf(r[3]) < 0) groups.push(r[3]); });
@@ -2250,7 +2267,7 @@
   const POSTING_META = { AR:["ລູກໜີ້ (AR) — ຕອນຂາຍ","Dr"], REV:["ລາຍຮັບຂາຍ","Cr"], VAT_OUT:["VAT ຂາຍ (Output)","Cr"], VAT_IN:["VAT ຊື້ (Input)","Dr"], INV:["ສິນຄ້າຄົງເຫຼືອ","Dr/Cr"], COGS:["ຕົ້ນທຶນຂາຍ (COGS)","Dr"], AP:["ເຈົ້າໜີ້ (AP) — ຕອນຊື້","Cr"], GRIR:["GR/IR (ຮັບຍັງບໍ່ Bill)","Cr"], RETENTION:["ເງິນຄ້ຳປະກັນຮັບ","Dr"], WHT:["WHT ຄ້າງຍືນ","Cr"], PIT:["PIT ຄ້າງຈ່າຍ","Cr"], LSSO_PAY:["LSSO ຄ້າງຈ່າຍ","Cr"], SALARY:["ຄ່າເງິນເດືອນ","Dr"], LSSO_EXP:["LSSO ນາຍຈ້າງ","Dr"], DEPR:["ຄ່າເສື່ອມລາຄາ","Dr"], ACC_DEPR:["ຄ່າເສື່ອມສະສົມ","Cr"], PREPAID:["ຄ່າໃຊ້ຈ່າຍລ່ວງໜ້າ","Dr"], DEFERRED:["ຮັບລ່ວງໜ້າ","Cr"], BADDEBT:["ໜີ້ສູນ","Dr"], FX:["ກຳໄລ/ຂາດທຶນ FX","Dr/Cr"], PTAX_EXP:["ຄ່າອາກອນກຳໄລ","Dr"], PTAX_PAY:["ອາກອນກຳໄລຄ້າງ","Cr"], RETAINED:["ກຳໄລສະສົມ","Cr"], OTHER_INC:["ລາຍຮັບອື່ນ","Cr"], GEN_EXP:["ຄ່າໃຊ້ຈ່າຍທົ່ວໄປ","Dr"], OBE:["ຍອດຍົກມາ (OBE)","Cr"] };
   function savePosting(nm) { if (Store.get("settings", "posting")) Store.update("settings", "posting", nm); else Store.insert("settings", Object.assign({ id: "posting" }, nm)); PostMon.logRules(nm); }
   function autoDetectPosting() {
-    const accts = Store.where("accounts", a => !a.is_header);
+    const accts = Store.where("accounts", a => a.is_active !== 0 && !a.is_header);
     const find = (kws, type) => { const a = accts.find(x => kws.some(k => (String(x.name || "").toLowerCase().indexOf(k) !== -1) || String(x.code || "") === k) && (!type || x.type === type)); return a ? a.code : null; };
     const map = Object.assign({}, Acc.POSTING_DEFAULTS);
     const rules = { AR:[["ລູກໜີ້","receivable","1200"],"Asset"], REV:[["ລາຍຮັບ","sales","revenue","4100"],"Revenue"], VAT_OUT:[["output","2200"],"Liability"], VAT_IN:[["input","1400"],"Asset"], INV:[["ສິນຄ້າ","inventory","stock","1300"],"Asset"], COGS:[["ຕົ້ນທຶນ","cogs","5100"],"Expense"], AP:[["ເຈົ້າໜີ້","payable","2100"],"Liability"], GRIR:[["gr/ir","1500"],null], DEPR:[["ຄ່າເສື່ອມ","deprec","5400"],"Expense"], ACC_DEPR:[["ເສື່ອມສະສົມ","accum","1750"],null], SALARY:[["ເງິນເດືອນ","salary","5300"],"Expense"], PIT:[["pit","2300"],"Liability"], LSSO_PAY:[["lsso","2350"],"Liability"], BADDEBT:[["ໜີ້ສູນ","bad","5500"],"Expense"], RETAINED:[["ກຳໄລສະສົມ","retained","3200"],"Equity"], OBE:[["opening","ຍົກມາ","3900"],"Equity"], PREPAID:[["ລ່ວງໜ້າ","prepaid","1600"],"Asset"], DEFERRED:[["ຮັບລ່ວງໜ້າ","deferred","2500"],"Liability"], GEN_EXP:[["ທົ່ວໄປ","5200"],"Expense"] };
@@ -2392,7 +2409,7 @@
     const pb = document.getElementById("am-print"); if (pb) pb.onclick = () => printHTML("Account mapping", `<h2>${E((Store.get("settings", "company") || {}).name || "")}</h2><h3>ຕາຕະລາງແມບປິ້ງບັນຊີ</h3>${html}`);
   }
   function postingRulesModal() {
-    const accts = Store.where("accounts", a => !a.is_header);
+    const accts = Store.where("accounts", a => a.is_active !== 0 && !a.is_header);
     const map = Object.assign({}, Acc.POSTING_DEFAULTS, Store.get("settings", "posting") || {});
     const meta = (typeof POSTING_META !== "undefined") ? POSTING_META : {};
     const splitMap = JSON.parse(JSON.stringify(Store.get("settings", "posting_split") || {})); delete splitMap.id;
@@ -2853,7 +2870,7 @@
         </tbody></table>
         <div class="grid sm:grid-cols-4 gap-2 mt-2 items-end">
           <div><label class="field">ຊື່</label><input class="input" id="ac-name" placeholder="ຄ່າໄຟ (ປະມານ)"></div>
-          <div><label class="field">ບັນຊີ</label><select class="input" id="ac-acct">${Store.where("accounts", a => !a.is_header && a.type === "Expense").map(a => `<option value="${a.code}">${E(a.code + " " + a.name)}</option>`).join("")}</select></div>
+          <div><label class="field">ບັນຊີ</label><select class="input" id="ac-acct">${Store.where("accounts", a => a.is_active !== 0 && !a.is_header && a.type === "Expense").map(a => `<option value="${a.code}">${E(a.code + " " + a.name)}</option>`).join("")}</select></div>
           <div><label class="field">ຍອດ/ເດືອນ</label><input class="input num" type="number" id="ac-amt"></div>
           <button class="btn btn-ghost" id="ac-add">＋ ເພີ່ມ</button>
         </div>
