@@ -178,12 +178,20 @@ npm test
 - ໜ້າຫຼັກເລີ່ມດ້ວຍ **"ສິ່ງທີ່ຕ້ອງເຮັດມື້ນີ້"**: ຈັດຊື້ລໍທ່ານ, ເອກະສານລໍອະນຸມັດ, ລູກຄ້າຄ້າງເກີນກຳນົດ, ບິນໃກ້ຮອດກຳນົດ, ລາຍການອັດຕະໂນມັດ, ຄຳເຕືອນທີ່ລໍທົບທວນ, ສິນຄ້າໃກ້ໝົດ — ແຕ່ລະອັນມີປຸ່ມໄປເຮັດທັນທີ.
 - ຟອມເຮັດວຽກໃນໜ້າ (inline) ແທນການເປີດໜ້າຕ່າງຊ້ອນກັນ. Component: `.next-box`, `.ac-card`, `.stepper`, `.chip`, `.seg` ໃນ `css/styles.css`.
 
-## Cloud Mode (Google Sheet) — ຍັງບໍ່ພ້ອມ
+## Cloud Mode (Google Sheet)
 
-ໃສ່ URL Web App ໃນ `APPS_SCRIPT_URL` ຂອງ `js/config.js` ເພື່ອເກັບໃນ Google Sheet.
-**ຍັງຂາດ**: ໂຄດ Apps Script (`Code.gs`) ຍັງບໍ່ຢູ່ໃນ repo, ແລະຍັງບໍ່ມີ login/token — ຢ່າເປີດໃຊ້ຈິງຈົນກວ່າຈະເຮັດສອງຢ່າງນີ້.
-ປັດຈຸບັນ "ບົດບາດ" (Admin/Accountant/...) ແມ່ນພຽງການຊ່ອນເມນູໃນ browser, ບໍ່ແມ່ນຄວາມປອດໄພ.
+ໜຶ່ງບໍລິສັດ = ໜຶ່ງ Apps Script (`gas/Cloud.gs`) + ໜຶ່ງ Google Sheet. ຂໍ້ມູນແຕ່ລະແຖວເກັບເປັນ JSON (tab ຕໍ່ຕາຕະລາງ: `id | json | updated_at`).
 
+1. script.google.com → New project → ວາງ `gas/Cloud.gs` → Run **setupCloud** → ອະນຸຍາດ → ເບິ່ງ `ERP_TOKEN` ໃນ Execution log
+2. Deploy → Web app → Execute as **Me**, access **Anyone** → ກ໋ອບ URL `/exec`
+3. ERP → ຕັ້ງຄ່າ → ການເກັບຂໍ້ມູນ → **ເຊື່ອມ Google Sheet** → ວາງ URL + ERP_TOKEN (ຕິກ "ຍ້າຍຂໍ້ມູນ" ຖ້າຢາກເອົາຂໍ້ມູນໃນ browser ຂຶ້ນ Sheet ເປົ່າ)
+
+- ທຸກຄຳຂໍຕ້ອງມີ token (ປ່ຽນ token: Run `newToken`). URL + token ເກັບໃນ browser ຕໍ່ບໍລິສັດ (`laobooks_cloud__<slot>`), ບໍ່ commit.
+- ການບັນທຶກເຂົ້າຄິວ (ເກັບໃນ browser ຈົນກວ່າ server ຢືນຢັນ) ແລ້ວສົ່ງເປັນຊຸດຕາມລຳດັບ — ເນັດຫຼຸດ/ໂຫຼດໜ້າໃໝ່ ບໍ່ເສຍຂໍ້ມູນ. ປ້າຍມຸມເທິງສະແດງຈຳນວນທີ່ລໍສົ່ງ.
+- ບໍລິສັດໃນ Cloud ບໍ່ໃສ່ຂໍ້ມູນຕົວຢ່າງ (demo).
+- ຍັງບໍ່ມີ login ແທ້: ຜູ້ທີ່ມີ URL + token ເຂົ້າໄດ້ທັງບໍລິສັດ; ບົດບາດ/ຜູ້ໃຊ້ ຍັງເລືອກໃນ browser.
+- ສອງຄົນແກ້ແຖວດຽວກັນພ້ອມກັນ: ອັນທີ່ສົ່ງທີຫຼັງຊະນະ (ບໍ່ມີການລວມ).
+- POS ທີ່ເກັບໃນ Google Sheet (ST POS/ST Jewelry Apps Script `?hq=acct`): ໃສ່ URL `/exec` ໃນ "ຮັບຈາກ POS" ໄດ້ໂດຍກົງ. token ຂອງ POS ເກັບແຍກຕໍ່ບໍລິສັດ.
 
 ## ເຊື່ອມກັບ ST POS (ລົງບັນຊີອັດຕະໂນມັດ)
 

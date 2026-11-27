@@ -177,10 +177,12 @@ test("store (cloud mode): only NEW rows are pushed to the sheet, never the whole
     ctx.fetch = async (url, init) => {
       const { action, payload } = JSON.parse(init.body);
       if (action === "loadAll") return { text: async () => JSON.stringify({ ok: true, data: existing }) };
-      sent.push(payload.sheet + ":" + payload.row.id);
-      return { text: async () => JSON.stringify({ ok: true, data: null }) };
+      if (payload.ops) payload.ops.forEach(o => sent.push(o.sheet + ":" + o.id)); // Cloud.gs: ordered batches
+      else sent.push(payload.sheet + ":" + payload.row.id);                     // older Apps Script: one row per call
+      return { text: async () => JSON.stringify({ ok: true, data: { applied: (payload.ops || []).length } }) };
     };
   } });
+  for (let i = 0; i < 10; i++) await new Promise(r => setImmediate(r));
   assert.ok(!sent.includes("customers:c1"), "existing rows are not re-sent");
   assert.ok(!sent.includes("accounts:acc_1100"));
   assert.ok(sent.includes("accounts:acc_1450"), "new rows are sent");

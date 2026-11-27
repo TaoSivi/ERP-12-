@@ -1050,7 +1050,8 @@
           <div class="text-sm mb-3">${Store.mode === "cloud" ? '<span class="badge green">☁ Cloud · Google Sheet</span>' : '<span class="badge amber">💾 Demo Mode · ເກັບໃນ browser</span>'}</div>
           <div class="flex flex-wrap gap-2 mb-2"><button class="btn btn-primary btn-sm" id="s-backup">⬇ ສຳຮອງຂໍ້ມູນ (Backup)</button><button class="btn btn-ghost btn-sm" id="s-restore">⬆ ກູ້ຄືນ (Restore)</button></div>
           <p class="hint mb-3" id="s-backup-hint">${fableLastBackupText()}</p>
-          ${Store.mode === "demo" ? '<p class="hint mb-3">ເປີດ config.js ໃສ່ URL Apps Script ເພື່ອເກັບໃນ Google Sheet (ເບິ່ງ README.md)</p><div class="st-danger"><b>ເຂດອັນຕະລາຍ</b><div class="flex flex-wrap gap-2 mt-2"><button class="btn btn-danger btn-sm" id="s-reset">ລ້າງຂໍ້ມູນ Demo</button><button class="btn btn-danger btn-sm" id="s-wipe">ລ້າງທັງໝົດ — ເລີ່ມບໍລິສັດເປົ່າ</button></div></div>' : ""}
+          ${cloudPanelHTML()}
+          ${Store.mode === "demo" ? '<div class="st-danger"><b>ເຂດອັນຕະລາຍ</b><div class="flex flex-wrap gap-2 mt-2"><button class="btn btn-danger btn-sm" id="s-reset">ລ້າງຂໍ້ມູນ Demo</button><button class="btn btn-danger btn-sm" id="s-wipe">ລ້າງທັງໝົດ — ເລີ່ມບໍລິສັດເປົ່າ</button></div></div>' : ""}
         </div></section>
         <div class="st-save" id="s-savebar"><span class="hint">ການປ່ຽນໃນແຖບ ບໍລິສັດ / ການລົງບັນຊີ / ຂັ້ນສູງ ຈະບັນທຶກພ້ອມກັນ</span><button class="btn btn-primary" id="s-save">💾 ບັນທຶກ</button></div>
       </div></div>`;
@@ -1082,6 +1083,7 @@
     const sapi = view().querySelector("#s-api"); if (sapi) sapi.onclick = () => ExtInUI.open();
     const sus = view().querySelector("#s-users"); if (sus) sus.onclick = () => { location.hash = "#/usersadmin"; };
     const spm = view().querySelector("#s-perms"); if (spm) spm.onclick = () => permissionsMatrixModal();
+    cloudPanelBind(view());
     const sbk = view().querySelector("#s-backup"); if (sbk) sbk.onclick = () => { fableBackup(); const h = view().querySelector("#s-backup-hint"); if (h) h.textContent = fableLastBackupText(); };
     const srt = view().querySelector("#s-restore"); if (srt) srt.onclick = () => fableRestore();
     const wp = view().querySelector("#s-wipe"); if (wp) wp.onclick = () => UI.confirmDialog("ລ້າງຂໍ້ມູນທັງໝົດ ແລ້ວເລີ່ມບໍລິສັດເປົ່າ (ບໍ່ມີລູກຄ້າ/ສິນຄ້າຕົວຢ່າງ)? ແນະນຳໃຫ້ 'ສຳຮອງຂໍ້ມູນ' ກ່ອນ — ກູ້ຄືນບໍ່ໄດ້", () => { Store.resetDemo(true); location.reload(); });
@@ -3262,10 +3264,10 @@
                 status: "draft", created_role: currentRole(), drive_url: "", drive_dl: "",
                 created_at: new Date().toISOString(), updated_at: new Date().toISOString()
               });
-              if (Store.mode === "cloud" && (ERP_CONFIG.APPS_SCRIPT_URL || "").trim()) {
+              if (Store.mode === "cloud") {
                 const b64 = String(rd.result).split(",")[1] || "";
-                fetch(ERP_CONFIG.APPS_SCRIPT_URL, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ action: "uploadFile", payload: { name: f.name, mime: f.type, b64 } }) })
-                  .then(r => r.json()).then(j => { if (j.ok) Store.update("documents", doc.id, { drive_url: j.data.url, drive_dl: j.data.download }); else UI.toast("Drive upload ຜິດພາດ: " + j.error, "err"); })
+                Store.cloudCall("uploadFile", { name: f.name, mime: f.type, b64 })
+                  .then(d => Store.update("documents", doc.id, { drive_url: d.url, drive_dl: d.download }))
                   .catch(e2 => UI.toast("Drive upload ຜິດພາດ: " + e2.message, "err"));
                 done++;
               } else {
@@ -4087,6 +4089,45 @@
     window.scrollTo(0, 0);
   }
 
+  /* ---------------- Cloud (Google Sheet) connection ---------------- */
+  function cloudPanelHTML() {
+    const ci = Store.cloudInfo();
+    if (ci.on) return `<div class="card p-4 mb-3" style="background:#f0fdf4"><b>☁ ເຊື່ອມ Google Sheet ແລ້ວ</b>
+      <div class="hint mt-1" style="word-break:break-all">${E(ci.url.replace(/^(https:\/\/script\.google\.com\/macros\/s\/.{8}).*(.{6}\/exec)$/, "$1…$2"))}${ci.from === "config" ? " (ຈາກ config.js)" : ""}</div>
+      <div class="text-sm mt-2" id="cl-state">${ci.pending ? "⏳ ລໍສົ່ງ " + ci.pending + " ລາຍການ" : "✔ ສົ່ງຄົບແລ້ວ"}${ci.error ? ' · <span class="text-red-600">' + E(ci.error) + "</span>" : ""}</div>
+      <div class="flex flex-wrap gap-2 mt-3"><button class="btn btn-ghost btn-sm" id="cl-sync">⟳ ສົ່ງດຽວນີ້</button>${ci.from === "browser" ? '<button class="btn btn-ghost btn-sm" id="cl-off">ຕັດການເຊື່ອມ (ເຄື່ອງນີ້)</button>' : ""}</div></div>`;
+    return `<div class="card p-4 mb-3" style="background:#fffbeb"><b>💾 ຂໍ້ມູນຢູ່ໃນ browser ເຄື່ອງນີ້ເທົ່ານັ້ນ</b>
+      <p class="hint mt-1">ເຊື່ອມ Google Sheet ເພື່ອໃຫ້ເປີດໄດ້ທຸກເຄື່ອງ ແລະ ຂໍ້ມູນບໍ່ຫາຍ (ຕັ້ງ Apps Script ຕາມ gas/Cloud.gs).</p>
+      <button class="btn btn-primary btn-sm mt-2" id="cl-on">☁ ເຊື່ອມ Google Sheet</button></div>`;
+  }
+  function cloudPanelBind(root) {
+    const q = z => root.querySelector(z);
+    if (q("#cl-on")) q("#cl-on").onclick = () => cloudConnectModal();
+    if (q("#cl-sync")) q("#cl-sync").onclick = async () => { await Store.syncNow(); const ci = Store.cloudInfo(); UI.toast(ci.pending ? "ຍັງຄ້າງ " + ci.pending + (ci.error ? " · " + ci.error : "") : "ສົ່ງຄົບແລ້ວ", ci.pending ? "warn" : "ok"); router(); };
+    if (q("#cl-off")) q("#cl-off").onclick = () => {
+      const ci = Store.cloudInfo();
+      UI.confirmDialog((ci.pending ? "⚠ ຍັງມີ " + ci.pending + " ລາຍການທີ່ຍັງບໍ່ໄດ້ສົ່ງ ຈະຫາຍ. " : "") + "ຕັດການເຊື່ອມ Google Sheet ໃນເຄື່ອງນີ້? ຂໍ້ມູນໃນ Sheet ບໍ່ຖືກລຶບ — ເຄື່ອງນີ້ຈະກັບໄປໃຊ້ຂໍ້ມູນໃນ browser.", () => { Store.cloudDisconnect(); location.reload(); });
+    };
+  }
+  function cloudConnectModal() {
+    const local = Store.collections().reduce((n, c) => n + Store.all(c).length, 0);
+    UI.modal("ເຊື່ອມ Google Sheet", `<p class="hint mb-3">ໃຊ້ Apps Script ຂອງບໍລິສັດນີ້ (gas/Cloud.gs → Run setupCloud → Deploy Web app · Anyone). ແຕ່ລະບໍລິສັດໃຊ້ Sheet ຂອງຕົນເອງ.</p>
+      <label class="label">URL Web app (ລົງທ້າຍ /exec)</label><input class="input mb-3" id="cl-url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+      <label class="label">ERP_TOKEN</label><input class="input mb-3" id="cl-tok" type="password" placeholder="erp-…" autocomplete="off">
+      <label class="flex items-center gap-2 mb-3"><input type="checkbox" id="cl-up" ${Store.mode === "demo" && !Store.slot ? "" : "checked"}> ຍ້າຍຂໍ້ມູນໃນ browser ນີ້ຂຶ້ນ Sheet (${local.toLocaleString()} ແຖວ · ໃຊ້ໄດ້ກັບ Sheet ເປົ່າເທົ່ານັ້ນ)</label>
+      <div class="hint mb-3">ລະຫັດເກັບໃນ browser ເຄື່ອງນີ້ເທົ່ານັ້ນ. ເຄື່ອງອື່ນຕ້ອງເຊື່ອມເທື່ອໜຶ່ງ.</div>
+      <div class="flex justify-end gap-2"><button class="btn btn-ghost" data-cancel>ຍົກເລີກ</button><button class="btn btn-primary" id="cl-go">ກວດ & ເຊື່ອມ</button></div>`, { onMount: (body, close) => {
+        const go = body.querySelector("#cl-go");
+        go.onclick = async () => {
+          go.disabled = true; go.textContent = "ກຳລັງກວດ…";
+          try {
+            const r = await Store.cloudConnect(body.querySelector("#cl-url").value, body.querySelector("#cl-tok").value, { upload: body.querySelector("#cl-up").checked });
+            close(); UI.toast("ເຊື່ອມແລ້ວ" + (r.remoteRows ? " · Sheet ມີ " + r.remoteRows + " ແຖວ" : ""), "ok"); setTimeout(() => location.reload(), 600);
+          } catch (e) { UI.toast(e.message, "err"); go.disabled = false; go.textContent = "ກວດ & ເຊື່ອມ"; }
+        };
+      } });
+  }
+
   /* ---------------- Boot ---------------- */
   async function boot() {
     applyAdvanced();
@@ -4111,10 +4152,17 @@
     document.getElementById("view").addEventListener("click", e => { const b = e.target.closest("[data-tool]"); if (b && TOOLS[b.dataset.tool]) TOOLS[b.dataset.tool](); });
     document.getElementById("nav").addEventListener("click", e => { const b = e.target.closest("[data-tool]"); if (b && TOOLS[b.dataset.tool]) TOOLS[b.dataset.tool](); });
     view().innerHTML = '<div class="text-center text-slate-400 py-20">ກຳລັງໂຫລດ...</div>';
-    try { await Store.boot(); } catch (e) { view().innerHTML = '<div class="card p-6 text-red-600">ເຊື່ອມຕໍ່ບໍ່ສຳເລັດ: ' + E(e.message) + '<br><span class="hint">ກວດ URL ໃນ config.js ຫຼື ປະໄວ້ວ່າງເພື່ອໃຊ້ Demo Mode</span></div>'; return; }
+    try { await Store.boot(); } catch (e) {
+      const ci = Store.cloudInfo();
+      view().innerHTML = '<div class="card p-6"><div class="text-red-600">ເຊື່ອມ Google Sheet ບໍ່ສຳເລັດ: ' + E(e.message) + '</div><p class="hint mt-2">ກວດອິນເຕີເນັດ ແລ້ວລອງໃໝ່. ການປ່ຽນແປງທີ່ຍັງບໍ່ໄດ້ສົ່ງ ຍັງເກັບຢູ່ເຄື່ອງນີ້.</p><div class="flex gap-2 mt-3"><button class="btn btn-primary" onclick="location.reload()">⟳ ລອງໃໝ່</button>' + (ci.from === "browser" ? '<button class="btn btn-ghost" id="cl-off2">ຕັດການເຊື່ອມ (ເຄື່ອງນີ້)</button>' : '') + '</div></div>';
+      const off = document.getElementById("cl-off2"); if (off) off.onclick = () => { if (confirm("ຕັດການເຊື່ອມ Google Sheet ໃນເຄື່ອງນີ້? ຂໍ້ມູນໃນ Sheet ບໍ່ຖືກລຶບ.")) { Store.cloudDisconnect(); location.reload(); } };
+      return;
+    }
+    Store.onSync((n, err) => { const b = document.getElementById("conn-badge"); if (b && Store.mode === "cloud") b.innerHTML = '<span class="' + (err ? "text-red-400" : n ? "text-amber-300" : "text-green-400") + '">● Google Sheet' + (n ? " (⏳" + n + ")" : "") + "</span>"; });
     await boot();
     if (window.Entry) { Entry.mountViewAs(); Entry.gate(); }
     window.addEventListener("hashchange", router);
+    window.addEventListener("beforeunload", e => { if (Store.mode === "cloud" && Store.cloudInfo().pending) { e.preventDefault(); e.returnValue = ""; } });
     router();
     // ST POS → ERP: pull the closed days and post the clean ones by themselves
     try { Posin.autoOnOpen(currentRole()).then(r => { if (r && (r.posted || r.held || r.blocked || r.adjusted)) { UI.toast("POS: ລົງບັນຊີ " + r.posted + " ມື້" + (r.held ? " · ລໍກວດ " + r.held : "") + (r.blocked ? " · ຕິດຂັດ " + r.blocked : "") + (r.adjusted ? " · ປັບ " + r.adjusted : ""), r.blocked || r.held ? "warn" : "ok"); if (location.hash.indexOf("#/posin") === 0) PosinUI.page(); } }).catch(e => console.warn("POS:", e.message)); } catch (e) { console.warn("POS:", e.message); }

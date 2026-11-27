@@ -30,15 +30,17 @@
   /* ---------- settings ---------- */
   const get = id => Store.get("settings", id);
   function put(id, patch) { if (get(id)) Store.update("settings", id, patch); else Store.insert("settings", Object.assign({ id }, patch)); }
+  // the POS token belongs to one company: each company (slot) keeps its own
+  const TOK_KEY = () => "laobooks_pos_token" + (Store.slot ? "__" + Store.slot : "");
   function link() {
     const c = get("pos_link") || {};
-    let tok = ""; try { tok = localStorage.getItem("laobooks_pos_token") || ""; } catch (e) {}
+    let tok = ""; try { tok = localStorage.getItem(TOK_KEY()) || ""; } catch (e) {}
     return { url: String(c.url || "").trim().replace(/\/+$/, ""), token: tok, auto: c.auto !== false, live: c.live !== false, start: c.start || "", cash_diff_limit: c.cash_diff_limit != null ? Number(c.cash_diff_limit) : 50000,
       hold_on_warn: c.hold_on_warn !== false, last_pull: c.last_pull || "", last_result: c.last_result || null };
   }
   function setLink(patch, token) {
     put("pos_link", patch);
-    if (token !== undefined) { try { if (token) localStorage.setItem("laobooks_pos_token", token); else localStorage.removeItem("laobooks_pos_token"); } catch (e) {} }
+    if (token !== undefined) { try { if (token) localStorage.setItem(TOK_KEY(), token); else localStorage.removeItem(TOK_KEY()); } catch (e) {} }
   }
   function mapping() {
     const c = get("pos_map") || {};
@@ -195,7 +197,9 @@
   async function fetchRange(from, to) {
     const lk = link(); if (!lk.url) throw new Error("ຍັງບໍ່ໄດ້ຕັ້ງ URL ຂອງ POS");
     if (transport) return transport({ url: lk.url, token: lk.token, from, to });
-    const r = await jsonp(lk.url + "/?hq=acct&from=" + from + "&to=" + to + "&token=" + encodeURIComponent(lk.token));
+    // stpos.store server: …/api/b1/?hq=…   ·   Google Apps Script (ST POS on Google Sheet): …/exec?hq=…
+    const base = /\/exec$/.test(lk.url) ? lk.url + "?" : lk.url + "/?";
+    const r = await jsonp(base + "hq=acct&from=" + from + "&to=" + to + "&token=" + encodeURIComponent(lk.token));
     return r;
   }
   const addDays = (d, n) => new Date(Date.parse(d) + n * 86400000).toISOString().slice(0, 10);

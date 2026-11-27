@@ -50,32 +50,84 @@
     async remove() { this.persist(); }
   };
 
-  /* ---------- Remote (Google Sheet) backend ---------- */
+  /* ---------- Remote (Google Sheet) backend ----------
+     Where: per company (slot) in this browser → localStorage "laobooks_cloud[__slot]" = {url, token}
+            (fallback: ERP_CONFIG.APPS_SCRIPT_URL / APPS_SCRIPT_TOKEN).  Server = gas/Cloud.gs.
+     Writes go through one ordered queue (kept in localStorage until the server confirms), sent in batches,
+     so a page reload or a dropped connection never loses or re-orders a change. */
+  const CLOUD_KEY = "laobooks_cloud" + (SLOT ? "__" + SLOT : ""), QUEUE_KEY = "laobooks_cloud_q" + (SLOT ? "__" + SLOT : "");
+  function cloudCfg() {
+    let c = null; try { c = JSON.parse(localStorage.getItem(CLOUD_KEY) || "null"); } catch (e) {}
+    if (c && c.url) return { url: String(c.url).trim(), token: String(c.token || "").trim(), from: "browser" };
+    const u = (window.ERP_CONFIG && ERP_CONFIG.APPS_SCRIPT_URL || "").trim();
+    return u ? { url: u, token: String(ERP_CONFIG.APPS_SCRIPT_TOKEN || "").trim(), from: "config" } : null;
+  }
+  const later = (fn, ms) => (typeof setTimeout === "function" ? setTimeout(fn, ms) : Promise.resolve().then(fn));
   const RemoteBackend = {
     kind: "cloud",
-    url: "",
-    async call(action, payload) {
-      const res = await fetch(this.url, {
+    url: "", token: "",
+    queue: [], busy: false, lastError: "", fails: 0, listeners: [], batchOK: true,
+    async call(action, payload, url, token) {
+      const res = await fetch(url || this.url, {
         method: "POST",
         // text/plain avoids CORS pre-flight with Apps Script
         headers: { "Content-Type": "text/plain;charset=utf-8" },
-        body: JSON.stringify({ action, payload, token: window.ERPRemote ? ERPRemote.token() : undefined })
-      });
+        body: JSON.stringify({ action, payload, token: token != null ? token : (this.token || (window.ERPRemote ? ERPRemote.token() : undefined)) })
+      }).catch(e => { throw new Error("ເຊື່ອມ Google Sheet ບໍ່ໄດ້ — ກວດອິນເຕີເນັດ, URL /exec ແລະ Deploy ເປັນ Anyone (" + e.message + ")"); });
       const txt = await res.text();
       let json;
-      try { json = JSON.parse(txt); } catch (e) { throw new Error("ຕອບກັບບໍ່ຖືກຕ້ອງ: " + txt.slice(0, 120)); }
-      if (!json.ok) { if (json.error === "auth" && window.ERPRemote && ERPRemote.url) ERPRemote.expired(); throw new Error(json.error || "server error"); }
+      try { json = JSON.parse(txt); } catch (e) { throw new Error("ຕອບກັບບໍ່ຖືກຕ້ອງ (ກວດ URL /exec ແລະ Deploy ເປັນ Anyone): " + txt.slice(0, 80)); }
+      if (!json.ok) {
+        if (json.error === "auth" && window.ERPRemote && ERPRemote.url) ERPRemote.expired();
+        throw new Error(json.error === "token" ? "ລະຫັດ ERP_TOKEN ບໍ່ຖືກ" : (json.error || "server error"));
+      }
       return json.data;
     },
     async loadAll() {
       const data = await this.call("loadAll", {});
       const out = {};
-      COLLECTIONS.forEach(c => (out[c] = data[c] || []));
+      COLLECTIONS.forEach(c => (out[c] = Array.isArray(data[c]) ? data[c] : []));
+      // changes made here but not yet confirmed by the server: lay them over what the server sent
+      this.loadQueue();
+      this.queue.forEach(o => {
+        const L = out[o.sheet] || (out[o.sheet] = []), i = L.findIndex(r => r.id === o.id);
+        if (o.op === "del") { if (i >= 0) L.splice(i, 1); } else if (i >= 0) L[i] = o.row; else L.push(o.row);
+      });
+      if (this.queue.length) this.kick();
       return out;
     },
-    async append(coll, obj) { await this.call("append", { sheet: coll, row: obj }); },
-    async update(coll, id, obj) { await this.call("update", { sheet: coll, id, row: obj }); },
-    async remove(coll, id) { await this.call("remove", { sheet: coll, id }); }
+    loadQueue() { try { this.queue = JSON.parse(localStorage.getItem(QUEUE_KEY) || "[]"); } catch (e) { this.queue = []; } },
+    saveQueue() { try { localStorage.setItem(QUEUE_KEY, JSON.stringify(this.queue)); } catch (e) {} this.listeners.forEach(f => { try { f(this.queue.length, this.lastError); } catch (e) {} }); },
+    push(op, sheet, id, row) {
+      // a newer write to the same row replaces the older one still waiting (keeps the queue short)
+      const last = this.queue.length - 1, q = this.queue[last];
+      if (op === "put" && q && !this.busy && q.op === "put" && q.sheet === sheet && q.id === id) q.row = JSON.parse(JSON.stringify(row));
+      else this.queue.push(op === "put" ? { op, sheet, id, row: JSON.parse(JSON.stringify(row)) } : { op, sheet, id });
+      this.saveQueue(); this.kick();
+    },
+    kick(ms) { if (!this._t) this._t = later(() => { this._t = null; this.flush(); }, ms == null ? 150 : ms); },
+    async flush() {
+      if (this.busy || !this.queue.length) return;
+      this.busy = true;
+      const ops = this.queue.slice(0, 200);
+      try {
+        if (this.batchOK) { await this.call("batch", { ops }); this.queue.splice(0, ops.length); }
+        else for (const o of ops) { // servers without "batch" (company server, older Apps Script): one call each, still in order
+          await this.call(o.op === "del" ? "remove" : "append", o.op === "del" ? { sheet: o.sheet, id: o.id } : { sheet: o.sheet, row: o.row });
+          this.queue.shift();
+        }
+        this.lastError = ""; this.fails = 0;
+      } catch (e) {
+        this.lastError = e.message; this.fails++; console.warn("cloud sync:", e.message);
+      } finally {
+        this.busy = false; this.saveQueue();
+      }
+      // retry with back-off (needs a real timer: without one, e.g. in a test sandbox, a failed send waits for the next change)
+      if (this.queue.length && (!this.lastError || typeof setTimeout === "function")) this.kick(this.lastError ? Math.min(60000, 2000 * Math.pow(2, Math.min(5, this.fails - 1))) : 0);
+    },
+    async append(coll, obj) { this.push("put", coll, obj.id, obj); },
+    async update(coll, id, obj) { this.push("put", coll, id, obj); },
+    async remove(coll, id) { this.push("del", coll, id); }
   };
 
   /* ---------- Seed defaults ---------- */
@@ -185,7 +237,7 @@
   }
 
   function seedDemo() {
-    if (!ERP_CONFIG.SEED_DEMO_DATA || localStorage.getItem("laobooks_no_seed") || SLOT) return; // "start empty" sets the flag
+    if (!ERP_CONFIG.SEED_DEMO_DATA || localStorage.getItem("laobooks_no_seed") || SLOT || backend === RemoteBackend) return; // never put sample data into a real cloud company // "start empty" sets the flag
     if (DB.customers.length || DB.items.length) return;
     DB.customers.push({ id:uid("cust"), name:"ຮ້ານ ຄຳໃບ", tin:"2233445566", phone:"020 5555 1111", email:"khambai@example.la", address:"ນະຄອນຫຼວງວຽງຈັນ", currency:"LAK", terms:30, ar_account:"1200", credit_limit:50000000, status:"active", created_at:new Date().toISOString() });
     DB.customers.push({ id:uid("cust"), name:"ບໍລິສັດ ພູສີ ຈຳກັດ", tin:"9988776655", phone:"020 7777 2222", email:"phousi@example.la", address:"ຫຼວງພະບາງ", currency:"LAK", terms:15, ar_account:"1200", credit_limit:30000000, status:"active", created_at:new Date().toISOString() });
@@ -215,9 +267,11 @@
   const Store = {
     mode: "demo",
     async boot() {
-      const url = ((window.ERPRemote && ERPRemote.url) || ERP_CONFIG.APPS_SCRIPT_URL || "").trim();
-      if (window.ERPRemote && ERPRemote.url) await ERPRemote.ready();   // company server: sign in first
-      if (url) { RemoteBackend.url = url; backend = RemoteBackend; this.mode = "cloud"; }
+      // company server (?erp=…, PIN sign-in) wins; otherwise this company's Google Sheet (Settings › Data) or config.js
+      const remoteUrl = (window.ERPRemote && ERPRemote.url) || "";
+      if (remoteUrl) await ERPRemote.ready();   // company server: sign in first
+      const cfg = remoteUrl ? { url: remoteUrl, token: "", from: "server" } : cloudCfg();
+      if (cfg) { RemoteBackend.url = cfg.url; RemoteBackend.token = cfg.token; RemoteBackend.batchOK = cfg.from === "browser"; RemoteBackend.from = cfg.from; backend = RemoteBackend; this.mode = "cloud"; }
       else { backend = LocalBackend; this.mode = "demo"; }
 
       DB = await backend.loadAll();
@@ -235,7 +289,7 @@
       COLLECTIONS.forEach(c => DB[c].forEach(r => { if (!known[c].has(r.id)) fresh.push([c, r]); }));
       if (fresh.length) {
         if (backend === LocalBackend) LocalBackend.persist();
-        else for (const [c, row] of fresh) { try { await backend.append(c, row); } catch (e) { console.warn(e); } }
+        else for (const [c, row] of fresh) backend.append(c, row); // queued, sent in batches
       }
       return this.mode;
     },
@@ -270,6 +324,27 @@
       else backend.remove(coll, id).catch(e => console.error(e));
     },
     uid, slot: SLOT,
+    /* ---- cloud (Google Sheet) helpers ---- */
+    cloudInfo() { const on = backend === RemoteBackend, c = on ? { url: RemoteBackend.url, from: RemoteBackend.from } : cloudCfg(); return { on, url: c ? c.url : "", from: c ? c.from : "", pending: RemoteBackend.queue.length, error: RemoteBackend.lastError }; },
+    onSync(fn) { RemoteBackend.listeners.push(fn); },
+    syncNow() { return RemoteBackend.flush(); },
+    cloudCall(action, payload) { if (backend !== RemoteBackend) throw new Error("ບໍ່ໄດ້ເຊື່ອມ Google Sheet"); return RemoteBackend.call(action, payload); },
+    // check a URL + token, copy this browser's data up if asked (only into an empty Sheet), then remember them for this company
+    async cloudConnect(url, token, opts) {
+      url = String(url || "").trim(); token = String(token || "").trim(); opts = opts || {};
+      if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(url)) throw new Error("URL ຕ້ອງເປັນແບບ https://script.google.com/macros/s/…/exec");
+      if (!token) throw new Error("ໃສ່ ERP_TOKEN");
+      await RemoteBackend.call("ping", {}, url, token);
+      const remote = await RemoteBackend.call("loadAll", {}, url, token), rn = Object.keys(remote).reduce((s, k) => s + (remote[k] || []).length, 0);
+      if (opts.upload) {
+        if (rn) throw new Error("Google Sheet ນີ້ມີຂໍ້ມູນແລ້ວ (" + rn + " ແຖວ) — ຍ້າຍຂຶ້ນໄດ້ສະເພາະ Sheet ເປົ່າ");
+        const ops = []; COLLECTIONS.forEach(c => (DB[c] || []).forEach(r => ops.push({ op: "put", sheet: c, id: r.id, row: r })));
+        for (let i = 0; i < ops.length; i += 200) await RemoteBackend.call("batch", { ops: ops.slice(i, i + 200) }, url, token);
+      }
+      try { localStorage.setItem(CLOUD_KEY, JSON.stringify({ url, token })); localStorage.removeItem(QUEUE_KEY); } catch (e) {}
+      return { remoteRows: rn };
+    },
+    cloudDisconnect() { try { localStorage.removeItem(CLOUD_KEY); localStorage.removeItem(QUEUE_KEY); } catch (e) {} },
     // many writes, one save; if anything throws (or the browser is out of space) the listed collections go back as they were
     batch(colls, fn) {
       const snap = {}; colls.forEach(c => { snap[c] = DB[c].slice(); });
