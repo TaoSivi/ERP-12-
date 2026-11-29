@@ -44,7 +44,10 @@
       // ST Jewelry (ST POS) expense categories → account; "INV" = into stock; "SKIP" = book it in ERP by hand
       pos_exp: {
         "ວັດຖຸດິບ/ສິນຄ້າ": "INV",
-        "ໂຄສະນາ (Ads)": "622.02",
+        "ໂຄສະນາ (Ads)": "622.01",         // old single Ads category (kept for older records)
+        "Ads TikTok": "622.02",
+        "Ads Facebook": "622.03",
+        "KOL / ລີວິວ": "622.04",
         "ການຕະຫຼາດ": "622.01",
         "ຄ່າຂົນສົ່ງ/ຫຸ້ມຫໍ່": "624.03",
         "ຄ່າທຳນຽມ TikTok/FB": "627.02",
@@ -57,7 +60,9 @@
         "ອື່ນໆ": "606.09"
       },
       // ST POS payment types → account
-      pos_methods: { "ເງິນສົດ": "1011.01", "ໂອນ BCEL": "1021.01", "ໂອນ LDB": "1021.01", "ໂອນ LDB(VISA)": "1028.01", "COD": "1028.02", "TikTok": "1028.03", "ກະເປົາລູກຄ້າ": "447.02" },
+      pos_methods: { "ເງິນສົດ": "1011.01", "ໂອນ BCEL": "1021.01", "ໂອນ LDB": "1021.01", "ໂອນ LDB(VISA)": "1028.01", "COD": "1028.02", "TikTok": "1028.03", "TikTok Shop": "1028.03", "ກະເປົາລູກຄ້າ": "447.02" },
+      // money from courier / platform (fee) and partner capital (ST POS: COD settle, capital ledger)
+      pos_accts: { settleFee: "627.02", capInv: "303.01", capOp: "303.02", drawInv: "309.02", drawOp: "309.01", equip: "2413.02" },
       pos_sales: "7011.05",
       inventory: "1371.05", cogs: "6011.05"
     }
@@ -82,6 +87,7 @@
       sales: cur.sales || P.pos_sales,
       expDefault: cur.expDefault || "606.09"
     };
+    Object.keys(P.pos_accts || {}).forEach(k => { patch[k] = cur[k] || P.pos_accts[k]; });
     if (cur.id) Store.update("settings", "pos_map", patch); else Store.insert("settings", Object.assign({ id: "pos_map" }, patch));
     Store.update("settings", "company", { business_profile: key });
     return out;

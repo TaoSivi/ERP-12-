@@ -21,7 +21,9 @@
   const today = () => new Date().toISOString().slice(0, 10);
   const M_DEFAULT = {
     refundMethod: "ເງິນສົດ", drawer: "1110", methodDefault: "1100", sales: "4100", svc: "4300", tips: "2170", fees: "4200", deposits: "2500", waste: "5290", shortage: "5290", overshort: "5295",
-    exp: { "ວັດຖຸດິບ/ສິນຄ້າ": "INV", "ເງິນເດືອນພະນັກງານ": "5300", "ຄ່າເຊົ່າ": "5210", "ໄຟຟ້າ-ນ້ຳ-ເນັດ": "5220", "ອຸປະກອນ/ສ້ອມແປງ": "5270", "ການຕະຫຼາດ": "5200", "ອື່ນໆ": "5200" }, expDefault: "5200", expFrom: "1110"
+    exp: { "ວັດຖຸດິບ/ສິນຄ້າ": "INV", "ເງິນເດືອນພະນັກງານ": "5300", "ຄ່າເຊົ່າ": "5210", "ໄຟຟ້າ-ນ້ຳ-ເນັດ": "5220", "ອຸປະກອນ/ສ້ອມແປງ": "5270", "ການຕະຫຼາດ": "5200", "ອື່ນໆ": "5200" }, expDefault: "5200", expFrom: "1110",
+    // online shop: courier / platform pays the shop (settles) and partner money (capital); see buildLines
+    settleFee: "5200", capInv: "3100", capOp: "3100", drawInv: "3150", drawOp: "3150", equip: ""
   };
   // payment method → account when the user has not mapped it yet
   const METHOD_RULES = [[/ເງິນສົດ|cash/i, "1110"], [/ບັດ|card|visa|master|pos/i, "1120"], [/ກະເປົາ|wallet|ມັດຈຳ/i, "2500"]];
@@ -71,6 +73,14 @@
     cr(M.expFrom, expTot, "ຈ່າຍຈາກລິ້ນຊັກ");
     let cp = 0; Object.keys(day.creditPays || {}).forEach(m => { dr(acctMethod(M, m), day.creditPays[m], "ຮັບໜີ້ຄືນ " + m); cp += day.creditPays[m]; }); cr(Acc.PA("AR"), cp, "ຮັບໜີ້ຄືນ");
     let dp = 0; Object.keys(day.deposits || {}).forEach(m => { dr(acctMethod(M, m), day.deposits[m], "ຮັບມັດຈຳ " + m); dp += day.deposits[m]; }); cr(M.deposits, dp, "ມັດຈຳລູກຄ້າ");
+    // COD / platform money arrives: Dr bank (net) + Dr fee, Cr the "waiting" account of that method
+    Object.keys(day.settles || {}).forEach(k => { const p = k.split(">"), s = day.settles[k] || {}, g = round(s.gross), f = round(s.fee);
+      dr(acctMethod(M, p[1]), g - f, "ຮັບໂອນ " + p[0] + " → " + p[1]); dr(M.settleFee, f, "ຄ່າທຳນຽມ " + p[0]); cr(acctMethod(M, p[0]), g, "ຕັດຍອດລໍຮັບ " + p[0]); });
+    // partners: "in|inv|ໂອນ BCEL" capital in · "draw|op|ໂອນ LDB" withdrawal or profit share paid; via GOODS / EQUIP = brought in kind
+    Object.keys(day.capital || {}).forEach(k => { const p = k.split("|"), v = round(day.capital[k]), who = p[1] === "op" ? "ຜູ້ບໍລິຫານ" : "ນາຍທຶນ";
+      const via = p[2] === "GOODS" ? real("INV") : p[2] === "EQUIP" ? M.equip : acctMethod(M, p[2]);
+      if (p[0] === "in") { dr(via, v, who + " ລົງທຶນ (" + p[2] + ")"); cr(p[1] === "op" ? M.capOp : M.capInv, v, who + " ລົງທຶນ"); }
+      else { dr(p[1] === "op" ? M.drawOp : M.drawInv, v, who + " ຖອນ / ຮັບສ່ວນແບ່ງ"); cr(via, v, who + " ຖອນ / ຮັບສ່ວນແບ່ງ (" + p[2] + ")"); } });
     if (day.cashDiff < 0) { dr(M.overshort, -day.cashDiff, "ເງິນສົດຂາດ (ປິດກະ)"); cr(M.drawer, -day.cashDiff, "ເງິນສົດຂາດ (ປິດກະ)"); }
     else if (day.cashDiff > 0) { dr(M.drawer, day.cashDiff, "ເງິນສົດເກີນ (ປິດກະ)"); cr(M.overshort, day.cashDiff, "ເງິນສົດເກີນ (ປິດກະ)"); }
     const by = {}; // merge same account + side, so the journal stays readable
