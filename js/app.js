@@ -50,12 +50,21 @@
   function advancedOn() { const c = Store.get("settings", "company") || {}; return !!c.show_advanced; }
   function applyAdvanced() { document.body.classList.toggle("adv-on", advancedOn()); }
   // A signed-in USER (picked with the name button, top right) overrides the plain role. Browser-side only, like the role itself.
-  function currentUser() { try { const id = localStorage.getItem("laobooks_user"); return id ? (Store.get("users", id) || null) : null; } catch (e) { return null; } }
+  // PIN sign-in (link ?gs=…): the signed-in person IS the user, their role is the role — no switching
+  function pinUser() { const s = window.ERPRemote && ERPRemote.user ? ERPRemote.user() : null; return s ? Object.assign({}, Store.get("users", s.id) || {}, s) : null; }
+  function currentUser() { const p = pinUser(); if (p) return p; try { const id = localStorage.getItem("laobooks_user"); return id ? (Store.get("users", id) || null) : null; } catch (e) { return null; } }
   function currentRole() { const u = currentUser(); if (u && u.role) return u.role; try { return localStorage.getItem("laobooks_role") || "Admin"; } catch (e) { return "Admin"; } }
   function renderUserChip() {
     const b = document.getElementById("userBtn"); if (!b) return;
     const u = currentUser(); b.textContent = (u ? u.name : currentRole()).trim().slice(0, 1).toUpperCase();
     b.title = u ? u.name + " · " + u.role : "ບົດບາດ " + currentRole() + " (ບໍ່ລະບຸຊື່)";
+  }
+  function pinUserModal() {
+    const u = pinUser(), R = (window.Entry && Entry.ROLE_LAO) || {};
+    UI.modal("ຜູ້ໃຊ້", `<div class="text-center"><div class="text-lg font-bold">${E(u.name)}</div><div class="hint">${E(R[u.role] || u.role)} · ${E((activeCompany() || {}).name || "")}</div>
+      <p class="hint mt-3">ເຂົ້າລະບົບດ້ວຍ PIN — ບົດບາດຕາມຜູ້ໃຊ້ນີ້ (Admin ປ່ຽນໃຫ້ໄດ້ທີ່ ຜູ້ໃຊ້ & ສິດ).</p></div>
+      <div class="flex justify-end gap-2 mt-4"><button class="btn btn-ghost" data-cancel>ປິດ</button><button class="btn btn-primary" id="pu-out">ອອກຈາກລະບົບ</button></div>`,
+      { onMount: (bd, close) => { bd.querySelector("[data-cancel]").onclick = close; bd.querySelector("#pu-out").onclick = async () => { if (Store.cloudInfo().pending) await Store.syncNow(); ERPRemote.logout(); }; } });
   }
   function userSwitchModal() {
     const users = Store.where("users", u => (u.status || "active") === "active"), me = currentUser();
@@ -3813,7 +3822,7 @@
     if (userFilter.status) rows = rows.filter(u => (u.status || "active") === userFilter.status);
     const total = Store.all("users").length, act = Store.where("users", u => (u.status || "active") === "active").length;
     view().innerHTML = UI.pageHead("👥 ຈັດການຜູ້ໃຊ້", total + " ທັງໝົດ · " + act + " ໃຊ້ງານ",
-      `<button class="btn btn-ghost" id="us-perms">🔐 ຕັ້ງສິດແຕ່ລະຟັງຊັນ</button><button class="btn btn-ghost" id="us-inv">🔗 ລະຫັດເຊີນ</button><button class="btn btn-primary" id="us-add">+ ເພີ່ມຜູ້ໃຊ້</button>`) +
+      `<button class="btn btn-ghost" id="us-perms">🔐 ຕັ້ງສິດແຕ່ລະຟັງຊັນ</button>${Store.mode === "cloud" ? '<button class="btn btn-ghost" id="us-link">🔗 ລິ້ງເຂົ້າລະບົບ (PIN)</button>' : '<button class="btn btn-ghost" id="us-inv">🔗 ລະຫັດເຊີນ</button>'}<button class="btn btn-primary" id="us-add">+ ເພີ່ມຜູ້ໃຊ້</button>`) +
       `<div class="flex flex-wrap gap-2 mb-4 items-center text-sm">
         <select class="input" id="us-frole" style="width:auto"><option value="">ທຸກສິດ</option>${roles.map(r => `<option value="${r}" ${userFilter.role === r ? "selected" : ""}>${E(r)}</option>`).join("")}</select>
         <select class="input" id="us-fstat" style="width:auto"><option value="">ທຸກສະຖານະ</option><option value="active" ${userFilter.status === "active" ? "selected" : ""}>ໃຊ້ງານ</option><option value="inactive" ${userFilter.status === "inactive" ? "selected" : ""}>ປິດ</option></select>
@@ -3824,17 +3833,44 @@
         { h: "ອີເມລ", render: u => E(u.email || "") },
         { h: "ສິດ", render: u => `<span class="badge ${u.role === "Admin" ? "green" : "gray"}">${E(u.role)}</span>` },
         { h: "ສະຖານະ", render: u => UI.statusBadge((u.status || "active") === "active" ? "active" : "inactive") },
-        { h: "", render: u => `<button class="btn btn-ghost btn-sm" data-ue="${u.id}">✎</button><button class="btn btn-ghost btn-sm" data-ut="${u.id}">${(u.status || "active") === "active" ? "ປິດ" : "ເປີດ"}</button><button class="btn btn-ghost btn-sm text-red-500" data-ud="${u.id}">🗑</button>` }
+        ...(Store.mode === "cloud" ? [{ h: "PIN", render: u => `<span data-pinst="${E(u.id)}" class="hint">…</span>` }] : []),
+        { h: "", render: u => `${Store.mode === "cloud" ? `<button class="btn btn-ghost btn-sm" data-upin="${u.id}" title="ຕັ້ງ PIN">🔑</button>` : ""}<button class="btn btn-ghost btn-sm" data-ue="${u.id}">✎</button><button class="btn btn-ghost btn-sm" data-ut="${u.id}">${(u.status || "active") === "active" ? "ປິດ" : "ເປີດ"}</button><button class="btn btn-ghost btn-sm text-red-500" data-ud="${u.id}">🗑</button>` }
       ], rows);
     const v = view();
     v.querySelector("#us-frole").onchange = e => { userFilter.role = e.target.value; usersPage(); };
     v.querySelector("#us-fstat").onchange = e => { userFilter.status = e.target.value; usersPage(); };
-    v.querySelector("#us-inv").onclick = () => inviteCodeModal();
+    const inv = v.querySelector("#us-inv"); if (inv) inv.onclick = () => inviteCodeModal();
+    const lnk = v.querySelector("#us-link"); if (lnk) lnk.onclick = () => pinLinkModal();
+    v.querySelectorAll("[data-upin]").forEach(b => b.onclick = () => pinSetModal(Store.get("users", b.dataset.upin)));
+    if (Store.mode === "cloud") Store.cloudCall("pinList", {}).then(ids => { const has = new Set(ids || []); v.querySelectorAll("[data-pinst]").forEach(el => { const on = has.has(el.dataset.pinst); el.textContent = on ? "✔ ມີ PIN" : "— ບໍ່ມີ"; el.className = on ? "text-green-600 text-sm" : "hint"; }); }).catch(e => v.querySelectorAll("[data-pinst]").forEach(el => { el.textContent = "?"; el.title = e.message; }));
     v.querySelector("#us-perms").onclick = () => permsEditorModal();
     v.querySelector("#us-add").onclick = () => userEditModal();
     v.querySelectorAll("[data-ue]").forEach(b => b.onclick = () => userEditModal(Store.get("users", b.dataset.ue)));
     v.querySelectorAll("[data-ut]").forEach(b => b.onclick = () => { const u = Store.get("users", b.dataset.ut); Store.update("users", u.id, { status: (u.status || "active") === "active" ? "inactive" : "active" }); usersPage(); });
     v.querySelectorAll("[data-ud]").forEach(b => b.onclick = () => { const u = Store.get("users", b.dataset.ud); UI.confirmDialog("ຖອນຜູ້ໃຊ້ " + u.name + "?", () => { Store.remove("users", u.id); usersPage(); }); });
+  }
+  // PIN sign-in: the owner types each person's PIN here (kept only as a hash in Script Properties, never in the Sheet)
+  function pinSetModal(u) {
+    if (!u) return;
+    UI.modal("🔑 PIN ຂອງ " + u.name, `<p class="hint mb-3">ຕົວເລກ 4–8 ຕົວ. ຄົນນີ້ເຂົ້າ ERP ດ້ວຍ ລິ້ງເຂົ້າລະບົບ + ຊື່ + PIN ໄດ້ທຸກເຄື່ອງ, ບົດບາດ: <b>${E(u.role)}</b>.</p>
+      <label class="label">PIN ໃໝ່</label><input class="input mb-2" id="pn-a" type="password" inputmode="numeric" autocomplete="new-password">
+      <label class="label">ໃສ່ PIN ອີກເທື່ອ</label><input class="input mb-3" id="pn-b" type="password" inputmode="numeric" autocomplete="new-password">
+      <div class="flex justify-between gap-2"><button class="btn btn-ghost text-red-500" id="pn-del">ລຶບ PIN</button><span><button class="btn btn-ghost" data-cancel>ຍົກເລີກ</button> <button class="btn btn-primary" id="pn-ok">ບັນທຶກ PIN</button></span></div>`,
+      { onMount: (bd, close) => {
+        const send = async pin => { try { await Store.syncNow(); await Store.cloudCall("setPin", { uid: u.id, pin }); close(); UI.toast(pin ? "ຕັ້ງ PIN ໃຫ້ " + u.name + " ແລ້ວ" : "ລຶບ PIN ແລ້ວ", "ok"); usersPage(); } catch (e) { UI.toast(e.message, "err"); } };
+        bd.querySelector("[data-cancel]").onclick = close;
+        bd.querySelector("#pn-ok").onclick = () => { const a = bd.querySelector("#pn-a").value, b = bd.querySelector("#pn-b").value; if (!/^\d{4,8}$/.test(a)) return UI.toast("PIN ຕ້ອງເປັນຕົວເລກ 4–8 ຕົວ", "err"); if (a !== b) return UI.toast("PIN 2 ຊ່ອງບໍ່ກົງກັນ", "err"); send(a); };
+        bd.querySelector("#pn-del").onclick = () => UI.confirmDialog("ລຶບ PIN ຂອງ " + u.name + "? ຄົນນີ້ຈະເຂົ້າດ້ວຍລິ້ງບໍ່ໄດ້ ແລະ ຖືກອອກຈາກທຸກເຄື່ອງ.", () => send(""));
+      } });
+  }
+  function pinLinkModal() {
+    const m = /\/macros\/s\/([A-Za-z0-9_-]{20,120})\/exec/.exec(Store.cloudInfo().url || "");
+    if (!m) return UI.toast("ບໍ່ພົບ URL Apps Script ຂອງບໍລິສັດນີ້", "err");
+    const link = location.origin + location.pathname + "?gs=" + m[1];
+    UI.modal("🔗 ລິ້ງເຂົ້າລະບົບ " + E((activeCompany() || {}).name || ""), `<p class="hint mb-3">ສົ່ງລິ້ງນີ້ໃຫ້ຄົນທີ່ມີ PIN. ເປີດເທື່ອທຳອິດ → ເລືອກຊື່ + PIN → ເຄື່ອງນັ້ນຈື່ບໍລິສັດໄວ້. ລິ້ງຢ່າງດຽວເຂົ້າບໍ່ໄດ້ ຕ້ອງມີ PIN.</p>
+      <div class="flex items-center gap-2"><input class="input font-mono text-xs" id="pl-l" value="${E(link)}" readonly><button class="btn btn-primary" id="pl-c">ສຳເນົາ</button></div>
+      <p class="hint mt-3">⚠ ໃຊ້ໄດ້ຫຼັງຈາກອັບເດດ Apps Script ເປັນເວີຊັນທີ່ມີ PIN (gas/Cloud.gs) ແລ້ວເທົ່ານັ້ນ.</p>`,
+      { onMount: bd => { bd.querySelector("#pl-c").onclick = () => { const el = bd.querySelector("#pl-l"); el.select(); try { if (navigator.clipboard) navigator.clipboard.writeText(link); else document.execCommand("copy"); } catch (e) { document.execCommand("copy"); } UI.toast("ສຳເນົາລິ້ງແລ້ວ", "ok"); }; } });
   }
   // Admin: tick which functions each role may use in each module
   function permsEditorModal(roleSel) {
@@ -4154,7 +4190,7 @@
     if (!Store.all("companies").length) { const sc = Store.get("settings", "company") || {}; Store.insert("companies", { name: sc.name || "ບໍລິສັດ", tin: sc.tin || "", logo: "" }); }
     [["1250","ເງິນຄ້ຳປະກັນຮັບ (Retention)","Asset"],["1350","ງານລະຫວ່າງດຳເນີນ (WIP)","Asset"],["2550","ເງິນຄ້ຳປະກັນຈ່າຍ","Liability"],["2600","ອາກອນກຳໄລ ຄ້າງຈ່າຍ","Liability"],["5600","ຄ່າອາກອນກຳໄລ","Expense"]].forEach(function(a){ if (!Acc.acc(a[0])) /* via alias: a template chart may already cover it */ Store.insert("accounts", { id: "acc_" + a[0], code: a[0], name: a[1], type: a[2], is_header: 0, is_active: 1 }); });
     const c = activeCompany();
-    if (c) { const cn = document.getElementById("companyName"); cn.textContent = c.name; cn.style.cursor = "pointer"; cn.title = "ປ່ຽນບໍລິສັດ"; cn.onclick = () => (currentRole() === "Admin" && !currentUser() ? companySwitchModal() : Entry.gate(true)); slotRemember(); }
+    if (c) { const cn = document.getElementById("companyName"); cn.textContent = c.name; cn.style.cursor = "pointer"; cn.title = "ປ່ຽນບໍລິສັດ"; cn.onclick = () => (pinUser() ? pinUserModal() : currentRole() === "Admin" && !currentUser() ? companySwitchModal() : Entry.gate(true)); slotRemember(); }
     const badge = document.getElementById("conn-badge");
     badge.innerHTML = Store.mode === "cloud" ? '<span class="text-green-400">● Google Sheet</span>' : '<span class="text-amber-400">● Demo Mode</span>';
     try { fableInit(); } catch (e) { console.warn("fableInit:", e); }
@@ -4164,7 +4200,7 @@
     document.addEventListener("click", e => document.querySelectorAll("details.more-menu[open]").forEach(d => { if (!d.contains(e.target) || e.target.closest(".more-pop .btn")) d.removeAttribute("open"); }));
     window.AppCtx = { roles: () => Object.keys(ROLE_PERMS), slots: slotList, companyModal: companySwitchModal, refreshAll: () => { renderUserChip(); buildNav(); router(); }, menuFor: () => NAV.reduce((a, g) => a.concat(g.items.filter(([r]) => allowed(r) && !(g.adv && !advancedOn())).map(x => x[2].replace(/\s*\(.*\)$/, ""))), []), allowed, newInvoice, newBill, proPrint, attachDocs: attachDocsModal, docsCount: (t, id) => docsFor(t, id).length, userLabel: () => { const u = currentUser(); return u ? u.name : currentRole(); }, currentUserId: () => (currentUser() || {}).id || "", currentRole, canApprove, guardedPost, poPrint, canDo, printHTML, company: () => Object.assign({}, Store.get("settings", "company") || {}, activeCompany() || {}) };
     installGates(); buildNav(); setupSearch(); renderUserChip();
-    const ub = document.getElementById("userBtn"); if (ub) ub.onclick = () => { const v = document.getElementById("viewAs"); if (v) { v.focus(); try { v.showPicker(); } catch (e) {} } else userSwitchModal(); };
+    const ub = document.getElementById("userBtn"); if (ub) ub.onclick = () => { if (pinUser()) return pinUserModal(); const v = document.getElementById("viewAs"); if (v) { v.focus(); try { v.showPicker(); } catch (e) {} } else userSwitchModal(); };
     document.getElementById("menuBtn").onclick = () => document.getElementById("sidebar").classList.toggle("-translate-x-full");
     document.getElementById("view").addEventListener("click", e => { const b = e.target.closest("[data-tool]"); if (b && TOOLS[b.dataset.tool]) TOOLS[b.dataset.tool](); });
     document.getElementById("nav").addEventListener("click", e => { const b = e.target.closest("[data-tool]"); if (b && TOOLS[b.dataset.tool]) TOOLS[b.dataset.tool](); });
@@ -4177,7 +4213,7 @@
     }
     Store.onSync((n, err) => { const b = document.getElementById("conn-badge"); if (b && Store.mode === "cloud") b.innerHTML = '<span class="' + (err ? "text-red-400" : n ? "text-amber-300" : "text-green-400") + '">● Google Sheet' + (n ? " (⏳" + n + ")" : "") + "</span>"; });
     await boot();
-    if (window.Entry) { Entry.mountViewAs(); Entry.gate(); }
+    if (window.Entry && !pinUser()) { Entry.mountViewAs(); Entry.gate(); }
     window.addEventListener("hashchange", router);
     window.addEventListener("beforeunload", e => { if (Store.mode === "cloud" && Store.cloudInfo().pending) { e.preventDefault(); e.returnValue = ""; } });
     router();

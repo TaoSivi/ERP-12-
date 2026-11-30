@@ -270,8 +270,8 @@
       // company server (?erp=…, PIN sign-in) wins; otherwise this company's Google Sheet (Settings › Data) or config.js
       const remoteUrl = (window.ERPRemote && ERPRemote.url) || "";
       if (remoteUrl) await ERPRemote.ready();   // company server: sign in first
-      const cfg = remoteUrl ? { url: remoteUrl, token: "", from: "server" } : cloudCfg();
-      if (cfg) { RemoteBackend.url = cfg.url; RemoteBackend.token = cfg.token; RemoteBackend.batchOK = cfg.from === "browser"; RemoteBackend.from = cfg.from; backend = RemoteBackend; this.mode = "cloud"; }
+      const cfg = remoteUrl ? { url: remoteUrl, token: "", from: ERPRemote.mode === "gs" ? "gs" : "server" } : cloudCfg();
+      if (cfg) { RemoteBackend.url = cfg.url; RemoteBackend.token = cfg.token; RemoteBackend.batchOK = cfg.from === "browser" || cfg.from === "gs"; RemoteBackend.from = cfg.from; backend = RemoteBackend; this.mode = "cloud"; }
       else { backend = LocalBackend; this.mode = "demo"; }
 
       DB = await backend.loadAll();
