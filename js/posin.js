@@ -211,12 +211,19 @@
     const seen = new Set();
     (resp.branches || []).forEach(b => (b.items || []).forEach(p => {
       const sku = String(p.code || "").trim(); if (!sku || seen.has(sku)) return; seen.add(sku);
-      const patch = { name: String(p.name || sku), uom: String(p.unit || "ອັນ"), buy_price: round(p.cost), sell_price: round(p.price), pos_code: sku };
+      const patch = { name: String(p.name || sku), uom: String(p.unit || "ອັນ"), buy_price: round(p.cost), sell_price: round(p.price), pos_code: sku, pos_qty: Number(p.qty) || 0, pos_value: round((Number(p.qty) || 0) * (Number(p.cost) || 0)) };
       const ex = Store.where("items", i => i.sku === sku)[0];
       if (!ex) { Store.insert("items", Object.assign({ sku, type: "stock", income_account: "4100", inventory_account: "1300", cogs_account: "5100", qty: 0, avg_cost: patch.buy_price, status: "active" }, patch)); r.created++; }
-      else if (["name", "uom", "buy_price", "sell_price", "pos_code"].some(k => ex[k] !== patch[k])) { Store.update("items", ex.id, patch); r.updated++; }
+      else if (["name", "uom", "buy_price", "sell_price", "pos_code", "pos_qty", "pos_value"].some(k => ex[k] !== patch[k])) { Store.update("items", ex.id, patch); r.updated++; }
     }));
     return r;
+  }
+  // stock per item as POS reports it (reference: the ledger has one inventory account, so only the TOTAL can be compared with it)
+  function stockByItem() {
+    const rows = Store.where("items", i => i.pos_code).map(i => ({ code: i.pos_code, name: i.name, qty: Number(i.pos_qty) || 0, cost: Number(i.buy_price) || 0, value: Number(i.pos_value) || 0 }));
+    rows.sort((a, b) => b.value - a.value || a.code.localeCompare(b.code));
+    const total = round(rows.reduce((s, r) => s + r.value, 0)), gl = round(Acc.accountBalance(Acc.PA("INV")));
+    return { rows, total, gl, diff: round(gl - total) };
   }
   async function fetchRange(from, to) {
     const lk = link(); if (!lk.url) throw new Error("ຍັງບໍ່ໄດ້ຕັ້ງ URL ຂອງ POS");
@@ -266,5 +273,5 @@
       gl: { sales: glSum(a => /^4(1|0)/.test(a) && a !== "4300"), svc: glSum(a => a === mapping().svc), vat: glSum(a => a === Acc.PA("VAT_OUT")), tips: glSum(a => a === mapping().tips) } };
   }
 
-  window.Posin = { M_DEFAULT, link, setLink, mapping, setMapping, acctMethod, acctCat, buildLines, check, ingest, process, post, adjust, skip, reopen, sync, syncItems, fetchRange, autoOnOpen, setTransport, reconcile, recOf, recs, totals };
+  window.Posin = { M_DEFAULT, link, setLink, mapping, setMapping, acctMethod, acctCat, buildLines, check, ingest, process, post, adjust, skip, reopen, sync, syncItems, stockByItem, fetchRange, autoOnOpen, setTransport, reconcile, recOf, recs, totals };
 })();

@@ -56,5 +56,6 @@ test("POS (real Acct.gs) → ERP: every day balances and every POS figure lands 
   assert.deepEqual({ ...c.Posin.syncItems(resp) }, { created: 0, updated: 0 });
   const st2 = JSON.parse(JSON.stringify(STATE)); st2.ingredients.BG001.cost = 600; st2.ingredients.BG002 = { code: "BG002", name: "ສ້ອຍຄໍ B", unit: "ເສັ້ນ", cost: 1000 };
   assert.deepEqual({ ...c.Posin.syncItems(posSummary(st2, "2026-12-01", "2026-12-02")) }, { created: 1, updated: 1 });
+  const sb = c.Posin.stockByItem(); assert.equal(sb.rows.length, 2); assert.equal(sb.total, sb.rows.reduce((a, r) => a + r.value, 0)); assert.equal(sb.gl, c.Acc.accountBalance(c.Acc.PA("INV")));
   assert.equal(it().buy_price, 600); assert.equal(c.Store.all("items").length, n0 + 1); assert.equal(c.Store.all("journal_entries").length, j0, "no journal from a product list");
 });

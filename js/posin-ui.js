@@ -37,7 +37,7 @@
         { h: "Journal", render: r => r.je_id ? E((Store.get("journal_entries", r.je_id) || {}).number || "") : "" },
         { h: "", render: r => `<button class="btn btn-ghost btn-sm" data-pv="${E(r.id)}">ເບິ່ງ</button>` }
       ], recs.slice(0, 40)) : `<div class="card p-8 text-center text-slate-500">ຍັງບໍ່ໄດ້ດຶງຂໍ້ມູນ — ກົດ <b>ດຶງຈາກ POS ດຽວນີ້</b></div>`) +
-      reconcileCard(month);
+      reconcileCard(month) + itemStockCard();
     const v = view(), $ = s => v.querySelector(s);
     if ($("#pi-pull")) $("#pi-pull").onclick = pull; if ($("#pi-set")) $("#pi-set").onclick = settingsModal; if ($("#pi-set2")) $("#pi-set2").onclick = settingsModal; if ($("#pi-map")) $("#pi-map").onclick = mappingModal;
     v.querySelectorAll("[data-pv]").forEach(b => b.onclick = () => dayModal(b.dataset.pv));
@@ -45,6 +45,14 @@
     v.querySelectorAll("[data-sk]").forEach(b => b.onclick = () => skipModal(b.dataset.sk));
   }
 
+  function itemStockCard() {
+    const s = Posin.stockByItem(); if (!s.rows.length) return "";
+    return `<div class="section-title mt-6">ສະຕັອກ POS ເປັນລາຍຊິ້ນ (${s.rows.length} ລາຍການ)</div><div class="card overflow-hidden"><table class="data"><thead><tr><th>ລະຫັດ</th><th>ຊື່</th><th class="num">ຈຳນວນ</th><th class="num">ຕົ້ນທຶນ/ອັນ</th><th class="num">ມູນຄ່າ</th></tr></thead><tbody>
+      ${s.rows.map(r => `<tr><td>${E(r.code)}</td><td>${E(r.name)}</td><td class="num">${r.qty}</td><td class="num">${M(r.cost)}</td><td class="num">${M(r.value)}</td></tr>`).join("")}
+      <tr style="font-weight:700"><td colspan="4">ລວມ POS</td><td class="num">${M(s.total)}</td></tr><tr><td colspan="4">ໃນບັນຊີສິນຄ້າຄົງເຫຼືອ</td><td class="num">${M(s.gl)}</td></tr>
+      <tr><td colspan="4">ຕ່າງກັນ</td><td class="num" style="color:${s.diff === 0 ? "#15803d" : "#b91c1c"}">${s.diff === 0 ? "✓" : M(s.diff)}</td></tr></tbody></table></div>
+      ${s.diff ? `<p class="hint mt-2">ຖ້າຕ່າງກັນ: ກວດວ່າລົງຍອດສະຕັອກ/ທຶນສິນຄ້າເຂົ້າບັນຊີ (1371.05) ຄົບບໍ່ ແລະ ສິນຄ້າ 6 ລາຍການຂອງນາຍທຶນຢູ່ໃນ POS ບໍ່.</p>` : ""}`;
+  }
   function reconcileCard(month) {
     const r = Posin.reconcile(month); if (!r.days) return "";
     const row = (l, a, b) => `<tr><td>${l}</td><td class="num">${M(a)}</td><td class="num">${M(b)}</td><td class="num" style="color:${a === b ? "#15803d" : "#b91c1c"}">${a === b ? "✓" : M(b - a)}</td></tr>`;
