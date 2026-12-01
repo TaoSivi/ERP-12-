@@ -691,6 +691,40 @@
     postJournal({ date: date || new Date().toISOString().slice(0,10), source_type: "PROFIT_TAX", source_id: "", memo: "ຕັ້ງສຳຮອງອາກອນກຳໄລ " + rate + "%", lines: [{ account: PA("PTAX_EXP"), debit: tax, credit: 0, memo: "ຄ່າອາກອນກຳໄລ" }, { account: PA("PTAX_PAY"), debit: 0, credit: tax, memo: "ອາກອນກຳໄລຄ້າງຈ່າຍ" }] });
     return tax;
   }
+  /* ---------- Profit share (investor + operator; jewelry profile accounts 309.x / 448.04-05) ----------
+     Available = cumulative net profit (Revenue − Expense) − everything already allocated since the last year-end close.
+     So a loss carries forward by itself: next month's profit first refills it, nothing is paid while the total is ≤ 0.
+     Entry: Dr 309.02 / 309.01 (partner draw/share)  Cr 448.04 / 448.05 (profit share payable). The reserve stays in equity, no entry. */
+  const PS = { invEq: "309.02", opEq: "309.01", invPay: "448.04", opPay: "448.05" };
+  function profitShareInfo() {
+    const set = Store.get("settings", "profitshare") || {};
+    const ye = Store.where("journal_entries", j => j.source_type === "YEAR_END" && j.status !== "void").map(j => j.date).sort().pop() || "";
+    const log = (set.log || []).filter(x => !ye || x.date > ye);
+    const allocated = round(log.reduce((s, x) => s + x.net, 0));
+    const net = plData().net;
+    return { net, allocated, available: round(net - allocated), log: set.log || [] };
+  }
+  function profitShare({ invPct, reservePct, date }) {
+    date = date || new Date().toISOString().slice(0, 10);
+    assertOpen(date);
+    invPct = Number(invPct); reservePct = Number(reservePct) || 0;
+    if (!(invPct >= 0 && invPct <= 100) || !(reservePct >= 0 && reservePct < 100)) throw new Error("ເປີເຊັນບໍ່ຖືກຕ້ອງ");
+    [PS.invEq, PS.opEq, PS.invPay, PS.opPay].forEach(c => { if (!acc(c)) throw new Error("ບໍ່ມີບັນຊີ " + c + " — ກົດ ⚙ ປັບໃຫ້ເຂົ້າກັບທຸລະກິດ ກ່ອນ"); });
+    const info = profitShareInfo();
+    if (info.available <= 0) throw new Error("ຍັງບໍ່ມີກຳໄລໃຫ້ແບ່ງ (ກຳໄລສຸດທິ " + info.net + " − ແບ່ງແລ້ວ " + info.allocated + ")");
+    const reserve = round(info.available * reservePct / 100), pool = round(info.available - reserve);
+    const inv = round(pool * invPct / 100), op = round(pool - inv);
+    const lines = [];
+    if (inv > 0) lines.push({ account: PS.invEq, debit: inv, credit: 0, memo: "ສ່ວນແບ່ງກຳໄລ ນາຍທຶນ " + invPct + "%" }, { account: PS.invPay, debit: 0, credit: inv, memo: "ຄ້າງຈ່າຍ ນາຍທຶນ" });
+    if (op > 0) lines.push({ account: PS.opEq, debit: op, credit: 0, memo: "ສ່ວນແບ່ງກຳໄລ ຜູ້ບໍລິຫານ " + (100 - invPct) + "%" }, { account: PS.opPay, debit: 0, credit: op, memo: "ຄ້າງຈ່າຍ ຜູ້ບໍລິຫານ" });
+    if (!lines.length) throw new Error("ຈຳນວນແບ່ງເປັນສູນ");
+    const je = postJournal({ date, source_type: "PROFIT_SHARE", source_id: "", memo: "ແບ່ງກຳໄລ " + invPct + "/" + (100 - invPct) + (reserve ? " ກັນສຳຮອງ " + reservePct + "%" : ""), lines });
+    const cur = Store.get("settings", "profitshare");
+    const rec = { id: "profitshare", log: ((cur && cur.log) || []).concat([{ date, net: info.available, reserve, inv, op, je: je && je.number }]) };
+    if (cur) Store.update("settings", "profitshare", rec); else Store.insert("settings", rec);
+    audit("profit_share", "settings", "profitshare", "inv " + inv + " op " + op + " reserve " + reserve);
+    return { available: info.available, reserve, inv, op, je };
+  }
   function whtEntry({ vendor_id, base, rate, date, bill_id }) {
     assertOpen(date);
     const tax = round(base * rate / 100);
@@ -726,7 +760,7 @@
     writeOffBadDebt, fxAdjust, landedCost, computeECL, recogniseECL, nrvWritedown, impairAsset, workingCapital,
     depreciateCatchUp, projectPL,
     voidInvoice, voidBill, voidPayment, voidGRN,
-    releaseRetention, computeBomCost, buildProduct, profitTaxProvision, whtEntry,
+    releaseRetention, computeBomCost, buildProduct, profitTaxProvision, profitShare, profitShareInfo, whtEntry,
     PA, POSTING_DEFAULTS, nextVoucher, entityCode
   };
 })();

@@ -760,7 +760,7 @@
   function gl() {
     let tab = "coa";
     function render() {
-      view().innerHTML = UI.pageHead("ບັນຊີແຍກປະເພດ", "General Ledger", `<button class="btn btn-ghost" id="ptax">ອາກອນກຳໄລ</button><button class="btn btn-ghost" id="obimport">Opening Bal</button><button class="btn btn-ghost" id="jvimport">ນຳເຂົ້າປຶ້ມບັນຊີປະຈຳວັນ</button><button class="btn btn-ghost" id="coalt">ນຳເຂົ້າຜັງບັນຊີ ລາວໃຕ້ (LT)</button><button class="btn btn-ghost" id="coajw">💍 ຜັງບັນຊີ ຮ້ານເຄື່ອງປະດັບ (LT)</button>${profileFor() ? '<button class="btn btn-ghost" id="coapf">⚙ ປັບໃຫ້ເຂົ້າກັບທຸລະກິດ</button>' : ""}<button class="btn btn-ghost" id="coaimport">Import CoA</button><button class="btn btn-primary" id="quickrec">⚡ Quick Record</button><button class="btn btn-ghost" id="coaexp">Export CoA</button><button class="btn btn-ghost" id="recur">Recurring</button><button class="btn btn-ghost" id="fxadj">FX Adjust</button><button class="btn btn-ghost" id="yearend">ປິດສິ້ນປີ</button><button class="btn btn-primary" id="je">+ ບັນທຶກ JE</button>`) +
+      view().innerHTML = UI.pageHead("ບັນຊີແຍກປະເພດ", "General Ledger", `<button class="btn btn-ghost" id="ptax">ອາກອນກຳໄລ</button><button class="btn btn-ghost" id="pshare">💰 ແບ່ງກຳໄລ</button><button class="btn btn-ghost" id="obimport">Opening Bal</button><button class="btn btn-ghost" id="jvimport">ນຳເຂົ້າປຶ້ມບັນຊີປະຈຳວັນ</button><button class="btn btn-ghost" id="coalt">ນຳເຂົ້າຜັງບັນຊີ ລາວໃຕ້ (LT)</button><button class="btn btn-ghost" id="coajw">💍 ຜັງບັນຊີ ຮ້ານເຄື່ອງປະດັບ (LT)</button>${profileFor() ? '<button class="btn btn-ghost" id="coapf">⚙ ປັບໃຫ້ເຂົ້າກັບທຸລະກິດ</button>' : ""}<button class="btn btn-ghost" id="coaimport">Import CoA</button><button class="btn btn-primary" id="quickrec">⚡ Quick Record</button><button class="btn btn-ghost" id="coaexp">Export CoA</button><button class="btn btn-ghost" id="recur">Recurring</button><button class="btn btn-ghost" id="fxadj">FX Adjust</button><button class="btn btn-ghost" id="yearend">ປິດສິ້ນປີ</button><button class="btn btn-primary" id="je">+ ບັນທຶກ JE</button>`) +
         `<div class="flex gap-1 mb-4 border-b border-slate-200 flex-wrap">
           ${["coa|ຜັງບັນຊີ", "tb|Trial Balance", "journal|Journal", "pl|ກຳໄລ-ຂາດທຶນ", "bs|ໃບດຸ່ນດ່ຽງ"].map(t => { const [k, l] = t.split("|"); return `<span class="tab ${tab === k ? "active" : ""}" data-tab="${k}">${l}</span>`; }).join("")}
         </div><div id="glbody"></div>`;
@@ -773,6 +773,7 @@
       view().querySelector("#quickrec").onclick = () => quickRecordModal();
       view().querySelector("#obimport").onclick = () => importOpeningBalanceModal();
       view().querySelector("#ptax").onclick = () => profitTaxModal();
+      view().querySelector("#pshare").onclick = () => profitShareModal();
       view().querySelector("#coaimport").onclick = () => importCoaCSV();
       view().querySelector("#coalt").onclick = () => importCoaLT();
       view().querySelector("#coajw").onclick = () => importCoaJewelry();
@@ -2243,6 +2244,23 @@
     UI.modal("ຕົ້ນທຶນສູດ (Recipe Cost)", `<table class="data"><thead><tr><th>ເມນູ/ສິນຄ້າ</th><th class="num">ຕົ້ນທຶນ</th><th class="num">ລາຄາຂາຍ</th><th class="num">ກຳໄລ</th><th class="num">Margin</th></tr></thead><tbody>${body || '<tr><td colspan=5 class="text-center text-slate-400 py-3">ຍັງບໍ່ມີ BOM</td></tr>'}</tbody></table>`, { wide: true });
   }
 
+  function profitShareModal() {
+    const i = Acc.profitShareInfo();
+    const hist = i.log.length ? '<div class="hint mt-2">' + i.log.slice(-5).map(x => E(x.date) + " · ແບ່ງ " + M(x.net) + " (ນາຍທຶນ " + M(x.inv) + " / ຜູ້ບໍລິຫານ " + M(x.op) + (x.reserve ? " / ສຳຮອງ " + M(x.reserve) : "") + ")").join("<br>") + "</div>" : "";
+    UI.modal("💰 ແບ່ງກຳໄລ ນາຍທຶນ / ຜູ້ບໍລິຫານ", `<form data-form>
+      <div class="hint mb-3">ກຳໄລສຸດທິສະສົມ <b>${M(i.net)}</b> − ແບ່ງແລ້ວ <b>${M(i.allocated)}</b> = ແບ່ງໄດ້ <b>${M(i.available)}</b><br>ຂາດທຶນເດືອນກ່ອນຖືກຫັກອອກເອງ (ຍົກໄປເດືອນໜ້າ).</div>
+      <div class="grid grid-cols-2 gap-3"><div><label class="field">ນາຍທຶນ %</label><input class="input" name="inv" type="number" value="50" min="0" max="100"></div>
+      <div><label class="field">ກັນສຳຮອງ % (ກ່ອນແບ່ງ)</label><input class="input" name="res" type="number" value="0" min="0" max="99"></div>
+      <div class="col-span-2"><div id="ps-prev" class="p-3 bg-slate-50 rounded"></div></div></div>${hist}
+      <div class="flex justify-end gap-2 mt-4"><button type="button" class="btn btn-ghost" data-cancel>ຍົກເລີກ</button><button class="btn btn-primary">ບັນທຶກການແບ່ງ</button></div></form>`,
+      { onMount: (bd, close) => {
+        const f = bd.querySelector("[data-form]"), prev = () => { const p = Number(f.inv.value) || 0, r = Number(f.res.value) || 0, a = Math.max(i.available, 0), res = a * r / 100, pool = a - res, inv = pool * p / 100;
+          bd.querySelector("#ps-prev").innerHTML = "ນາຍທຶນ <b>" + M(Math.round(inv)) + "</b> · ຜູ້ບໍລິຫານ <b>" + M(Math.round(pool - inv)) + "</b> · ສຳຮອງ <b>" + M(Math.round(res)) + "</b>"; };
+        f.oninput = prev; prev();
+        bd.querySelector("[data-cancel]").onclick = close;
+        f.onsubmit = e => { e.preventDefault(); try { const r = Acc.profitShare({ invPct: f.inv.value, reservePct: f.res.value, date: UI.today() }); close(); UI.toast("ແບ່ງກຳໄລແລ້ວ — ນາຍທຶນ " + M(r.inv) + " / ຜູ້ບໍລິຫານ " + M(r.op), "ok"); } catch (x) { UI.toast(x.message, "err"); } };
+      } });
+  }
   function profitTaxModal() {
     const ni = Acc.plData().net;
     formModal("ຕັ້ງສຳຮອງອາກອນກຳໄລ (ກຳໄລສຸດທິ " + M(ni) + ")", [{ name: "rate", label: "ອັດຕາ % (ລາວ ປົກກະຕິ 20%)", type: "number" }], { rate: 20 }, (d, close) => { try { const t = Acc.profitTaxProvision(d.rate, UI.today()); close(); UI.toast("ຕັ້ງອາກອນກຳໄລ " + M(t), "ok"); if (typeof gl === "function") gl(); } catch (e) { UI.toast(e.message, "err"); } });
