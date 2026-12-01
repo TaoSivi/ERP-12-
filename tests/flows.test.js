@@ -187,3 +187,14 @@ test("store (cloud mode): only NEW rows are pushed to the sheet, never the whole
   assert.ok(!sent.includes("accounts:acc_1100"));
   assert.ok(sent.includes("accounts:acc_1450"), "new rows are sent");
 });
+
+test("no approvers set up yet: a request approves itself (waits only for the cashier); with approvers set it still waits for them", async () => {
+  const mkReq = F => F.create("PAY", { payee_type: "employee", payee: "Kham", purpose: "ads", lines: [{ account: "5270", amount: 50000, receipt_no: "r1" }] }, "Sales");
+  const a = await freshApp({ noApprovers: true });
+  assert.equal(a.Store.get("settings", "approval_matrix"), null);
+  const out = a.Flows.submit(mkReq(a.Flows).id, "Sales");
+  assert.equal(out.stage, "payout", "no signature step, straight to the cashier");
+  assert.equal(a.Flows.canAct(out, "Admin").ok, true);
+  const b = await freshApp();
+  assert.equal(b.Flows.submit(mkReq(b.Flows).id, "Sales").stage, "approval", "approvers set up: signatures still required");
+});

@@ -376,6 +376,15 @@
     const r = getReq(id);
     if (r.stage !== "draft") throw new Error("ສົ່ງແລ້ວ");
     checkDocs(r);
+    // Small team, nobody named as approver yet (the owner never saved an approval matrix): no signature step —
+    // the request is approved and booked at once, the log says so. Evidence rules (require_docs) still apply.
+    if (!Store.get("settings", "approval_matrix")) {
+      log(r, "submit", role);
+      const r1 = set(r, { stage: "approval", chain: [], approvals_done: [{ role: "auto", step: 0, at: new Date().toISOString() }], submitted_at: new Date().toISOString() });
+      if (r1.generic) Acc.assertOpen(today());
+      log(r1, "approve", role, "ອະນຸມັດອັດຕະໂນມັດ — ຍັງບໍ່ໄດ້ຕັ້ງຜູ້ອະນຸມັດ");
+      return onFullyApproved(r1, role, today());
+    }
     const chain = chainFor(r.type, amountOf(r));
     log(r, "submit", role);
     return set(r, { stage: "approval", chain, approvals_done: [], submitted_at: new Date().toISOString() });

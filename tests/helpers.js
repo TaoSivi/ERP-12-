@@ -21,6 +21,8 @@ async function freshApp(opts = {}) {
   }
   if (opts.beforeBoot) opts.beforeBoot(ctx, mem);
   await ctx.Store.boot(); // demo mode: seeds CoA, tax codes, bank, 100 x water @22,000
+  // a company that has set up its approvers (default tiers); opts.noApprovers = a small team that has not (requests approve themselves)
+  if (!opts.noApprovers && !ctx.Store.get("settings", "approval_matrix")) ctx.Store.insert("settings", { id: "approval_matrix", tiers: [{ max: 5000000, chain: ["Manager"] }, { max: 20000000, chain: ["Manager", "Accountant"] }, { max: null, chain: ["Manager", "Accountant", "Admin"] }], by_type: {} });
   return ctx;
 }
 
