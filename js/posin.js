@@ -204,6 +204,20 @@
       s.src = url + (url.indexOf("?") < 0 ? "?" : "&") + "callback=" + cb; document.head.appendChild(s);
     });
   }
+  // POS product list → ERP items (catalog only: code, name, unit, cost, price). Stock quantity and value stay in POS.
+  // Matched by sku = POS code; new ones are created, known ones get name / unit / cost / price refreshed. Never touches qty, accounts or journals.
+  function syncItems(resp) {
+    const r = { created: 0, updated: 0 }; if (!resp || !resp.ok) return r;
+    const seen = new Set();
+    (resp.branches || []).forEach(b => (b.items || []).forEach(p => {
+      const sku = String(p.code || "").trim(); if (!sku || seen.has(sku)) return; seen.add(sku);
+      const patch = { name: String(p.name || sku), uom: String(p.unit || "ອັນ"), buy_price: round(p.cost), sell_price: round(p.price), pos_code: sku };
+      const ex = Store.where("items", i => i.sku === sku)[0];
+      if (!ex) { Store.insert("items", Object.assign({ sku, type: "stock", income_account: "4100", inventory_account: "1300", cogs_account: "5100", qty: 0, avg_cost: patch.buy_price, status: "active" }, patch)); r.created++; }
+      else if (["name", "uom", "buy_price", "sell_price", "pos_code"].some(k => ex[k] !== patch[k])) { Store.update("items", ex.id, patch); r.updated++; }
+    }));
+    return r;
+  }
   async function fetchRange(from, to) {
     const lk = link(); if (!lk.url) throw new Error("ຍັງບໍ່ໄດ້ຕັ້ງ URL ຂອງ POS");
     if (transport) return transport({ url: lk.url, token: lk.token, from, to });
@@ -220,12 +234,13 @@
   async function sync(opts) {
     opts = opts || {}; const lk = link(), to = opts.to || today();
     let from = opts.from || (lk.start && lk.start > addDays(to, -62) ? lk.start : addDays(to, -62));
-    const sum = { added: 0, changed: 0, same: 0, skippedOpen: 0, skippedOld: 0 };
+    const sum = { added: 0, changed: 0, same: 0, skippedOpen: 0, skippedOld: 0, itemsNew: 0, itemsUpd: 0 };
     for (let a = from; a <= to; ) {
       const b = addDays(a, 89) < to ? addDays(a, 89) : to;
       const resp = await fetchRange(a, b);
       if (!resp || !resp.ok) throw new Error(resp && resp.err === "token" ? "token ບໍ່ຖືກ (ຕັ້ງ ACCT_TOKEN ໃນ POS server)" : "POS ຕອບຜິດ: " + ((resp && resp.err) || "?"));
-      const ing = ingest(resp, { all: !!opts.all }); Object.keys(sum).forEach(k => { sum[k] += ing[k]; });
+      try { const it = syncItems(resp); sum.itemsNew += it.created; sum.itemsUpd += it.updated; } catch (e) { /* the product list never blocks posting days */ }
+      const ing = ingest(resp, { all: !!opts.all }); Object.keys(ing).forEach(k => { if (k in sum) sum[k] += ing[k]; });
       put("pos_link", { last_stock: { value: (resp.branches || []).reduce((s2, x) => s2 + (+x.stockValue || 0), 0), at: new Date().toISOString() } }); // POS stock value NOW, for the reconciliation
       a = addDays(b, 1);
     }
@@ -251,5 +266,5 @@
       gl: { sales: glSum(a => /^4(1|0)/.test(a) && a !== "4300"), svc: glSum(a => a === mapping().svc), vat: glSum(a => a === Acc.PA("VAT_OUT")), tips: glSum(a => a === mapping().tips) } };
   }
 
-  window.Posin = { M_DEFAULT, link, setLink, mapping, setMapping, acctMethod, acctCat, buildLines, check, ingest, process, post, adjust, skip, reopen, sync, fetchRange, autoOnOpen, setTransport, reconcile, recOf, recs, totals };
+  window.Posin = { M_DEFAULT, link, setLink, mapping, setMapping, acctMethod, acctCat, buildLines, check, ingest, process, post, adjust, skip, reopen, sync, syncItems, fetchRange, autoOnOpen, setTransport, reconcile, recOf, recs, totals };
 })();

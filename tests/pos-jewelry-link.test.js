@@ -15,7 +15,7 @@ function posSummary(state, from, to) {
 }
 const T = d => Date.parse(d + "T10:00:00+07:00");
 const STATE = {
-  shopName: "Medical Jewelry", catalog: { "ເຄື່ອງປະດັບ": { x: [{ c: "BG001" }] } },
+  shopName: "Medical Jewelry", catalog: { "ເຄື່ອງປະດັບ": { x: [{ c: "BG001", n: "BG001", p: 2600 }] } },
   ingredients: { BG001: { cost: 590 } },
   bills: [
     { ts: T("2026-12-01"), total: 2600, cogs: 590, pay: "COD", items: [{ code: "BG001", price: 2600, qty: 1 }] },
@@ -49,4 +49,12 @@ test("POS (real Acct.gs) → ERP: every day balances and every POS figure lands 
   assert.equal(B("303.01"), 5000, "investor capital");
   assert.equal(B("309.01"), -300, "operator draw");
   assert.ok(B("6013.01") >= 0);
+  // products: POS list → ERP items (catalog only), second pull changes nothing, a POS cost change reaches ERP, stock/journals untouched
+  const it = () => c.Store.where("items", i => i.sku === "BG001")[0];
+  assert.equal(it().buy_price, 590); assert.equal(it().sell_price, 2600); assert.equal(it().name, "BG001"); assert.equal(it().qty, 0);
+  const n0 = c.Store.all("items").length, j0 = c.Store.all("journal_entries").length;
+  assert.deepEqual(c.Posin.syncItems(resp), { created: 0, updated: 0 });
+  const st2 = JSON.parse(JSON.stringify(STATE)); st2.ingredients.BG001.cost = 600; st2.ingredients.BG002 = { code: "BG002", name: "ສ້ອຍຄໍ B", unit: "ເສັ້ນ", cost: 1000 };
+  assert.deepEqual(c.Posin.syncItems(posSummary(st2, "2026-12-01", "2026-12-02")), { created: 1, updated: 1 });
+  assert.equal(it().buy_price, 600); assert.equal(c.Store.all("items").length, n0 + 1); assert.equal(c.Store.all("journal_entries").length, j0, "no journal from a product list");
 });
