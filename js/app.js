@@ -175,6 +175,7 @@
       const opts = (f.options || []).map(o => `<option value="${E(o.value)}" ${String(o.value) === String(val) ? "selected" : ""}>${E(o.label)}</option>`).join("");
       return `<select class="input" name="${f.name}">${opts}</select>`;
     }
+    if (f.type === "file") return `<input class="input" name="${f.name}" type="file" accept="image/*,application/pdf" />`;
     if (f.type === "textarea") return `<textarea class="input" name="${f.name}" rows="2">${E(val)}</textarea>`;
     if (f.type === "number") return `<input class="input" name="${f.name}" type="text" inputmode="decimal" data-num value="${E(fmtNumStr(val))}" ${f.step ? `step="${f.step}"` : ""}/>`;
     return `<input class="input" name="${f.name}" type="${f.type || "text"}" value="${E(val)}" ${f.step ? `step="${f.step}"` : ""}/>`;
@@ -190,7 +191,7 @@
         body.querySelector("[data-form]").onsubmit = e => {
           e.preventDefault();
           const data = {};
-          fields.forEach(f => { const el = body.querySelector(`[name="${f.name}"]`); data[f.name] = f.type === "number" ? numVal(el.value) : el.value; });
+          fields.forEach(f => { const el = body.querySelector(`[name="${f.name}"]`); data[f.name] = f.type === "number" ? numVal(el.value) : f.type === "file" ? ((el.files && el.files[0]) || null) : el.value; });
           onSave(data, close);
         };
       }});
@@ -806,10 +807,10 @@
     const je = Store.get("journal_entries", id); const lines = Store.where("journal_lines", l => l.je_id === id);
     const nm = l => String(l.account_name || "").replace(String(l.account || "") + " ", "");
     const srcColl = { INVOICE: "invoices", BILL: "bills", PAYMENT: "payments", CREDIT_NOTE: "credit_notes", DEBIT_NOTE: "debit_notes" }[String(je.source_type).replace(/_VOID$/, "")], srcDoc = srcColl && je.source_id ? Store.get(srcColl, je.source_id) : null;
-    UI.modal("JE " + je.number, `<div class="hint mb-2">${UI.fmtDate(je.date)} · ${E(je.memo)}</div><div class="mb-2"><button class="btn btn-ghost btn-sm" id="je-print">ພິມໃບສຳຄັນ</button></div><div class="hint mb-2">ແຫຼ່ງ: ${E(je.source_type || "-")}${srcDoc ? " · ເອກະສານ " + E(srcDoc.number || srcDoc.id) : ""} · ຜູ້ລົງບັນຊີ: ${E(je.posted_by || "-")}</div>
+    UI.modal("JE " + je.number, `<div class="hint mb-2">${UI.fmtDate(je.date)} · ${E(je.memo)}</div><div class="mb-2"><button class="btn btn-ghost btn-sm" id="je-print">ພິມໃບສຳຄັນ</button> <button class="btn btn-ghost btn-sm" id="je-attach">📎 ເອກະສານ (${docsFor("journal_entries", id).length})</button></div><div class="hint mb-2">ແຫຼ່ງ: ${E(je.source_type || "-")}${srcDoc ? " · ເອກະສານ " + E(srcDoc.number || srcDoc.id) : ""} · ຜູ້ລົງບັນຊີ: ${E(je.posted_by || "-")}</div>
       <div class="tbl-wrap"><table class="data"><thead><tr><th>ເລກບັນຊີ</th><th>ຊື່ບັນຊີ</th><th class="num">Debit</th><th class="num">Credit</th></tr></thead><tbody>
       ${lines.map(l => `<tr><td>${E(l.account || "")}</td><td>${E(nm(l))}</td><td class="num">${l.debit ? M(l.debit) : ""}</td><td class="num">${l.credit ? M(l.credit) : ""}</td></tr>`).join("")}
-      <tr class="font-bold bg-slate-50"><td colspan="2">ລວມ</td><td class="num">${M(je.total_debit)}</td><td class="num">${M(je.total_credit)}</td></tr></tbody></table></div>`, { wide: true }); { const pb = document.getElementById("je-print"); if (pb) pb.onclick = () => jePrint(id); }
+      <tr class="font-bold bg-slate-50"><td colspan="2">ລວມ</td><td class="num">${M(je.total_debit)}</td><td class="num">${M(je.total_credit)}</td></tr></tbody></table></div>`, { wide: true }); { const pb = document.getElementById("je-print"); if (pb) pb.onclick = () => jePrint(id); } { const ab = document.getElementById("je-attach"); if (ab) ab.onclick = () => { attachDocsModal("journal_entries", id, "JE " + je.number); }; }
   }
   function glPL() {
     const pl = Acc.plData();
@@ -833,6 +834,7 @@
       <table class="data"><thead><tr><th>ບັນຊີ</th><th class="num" style="width:130px">Debit</th><th class="num" style="width:130px">Credit</th><th></th></tr></thead><tbody id="je-rows"></tbody></table>
       <button class="btn btn-ghost btn-sm mt-2" id="je-add">+ ແຖວ</button> <button class="btn btn-ghost btn-sm mt-2" id="je-paste">Paste Excel</button>
       <div class="text-right text-sm mt-2">Dr <b id="je-td">0</b> · Cr <b id="je-tc">0</b></div>
+      <div class="mt-2"><label class="field">📎 ແນບຮູບ / ໃບບິນ (ທາງເລືອກ)</label><input class="input" id="je-photo" type="file" accept="image/*,application/pdf"></div>
       <div class="flex justify-end gap-2 mt-4"><button class="btn btn-ghost" data-cancel>ຍົກເລີກ</button><button class="btn btn-primary" id="je-save">Post</button></div>`;
     }
     UI.modal("ບັນທຶກ Journal Entry", html(), { wide: true, onMount: (body, close) => {
@@ -850,7 +852,7 @@
       body.querySelector("#je-add").onclick = () => { rows.push({ account: accts[0].code, debit: 0, credit: 0 }); renderRows(); };
       body.querySelector("#je-paste").onclick = () => { UI.modal("Paste (account,debit,credit)", `<textarea class="input" id="jp" rows="6" placeholder="1200,5000,0"></textarea><div class="flex justify-end mt-3"><button class="btn btn-primary" id="jpgo">ເພີ່ມ</button></div>`, { onMount: (b2, c2) => { b2.querySelector("#jpgo").onclick = () => { b2.querySelector("#jp").value.trim().split("\n").forEach(ln => { const p = ln.split(/[,\t]/); if (p[0]) rows.push({ account: p[0].trim(), debit: parseFloat(p[1]) || 0, credit: parseFloat(p[2]) || 0 }); }); c2(); renderRows(); }; } }); };
       body.querySelector("[data-cancel]").onclick = close;
-      body.querySelector("#je-save").onclick = () => { const jd = { date: body.querySelector("#je-date").value, memo: body.querySelector("#je-memo").value, lines: rows }; guardedPost("journal", jd, () => { try { Acc.postJournal({ date: jd.date, source_type: "MANUAL", source_id: "", memo: jd.memo, lines: rows }); close(); UI.toast("Post JE ສຳເລັດ", "ok"); after && after(); } catch (e) { UI.toast(e.message, "err"); } }); };
+      body.querySelector("#je-save").onclick = () => { const jd = { date: body.querySelector("#je-date").value, memo: body.querySelector("#je-memo").value, lines: rows }; const jph = (body.querySelector("#je-photo").files || [])[0] || null; guardedPost("journal", jd, () => { try { const je = Acc.postJournal({ date: jd.date, source_type: "MANUAL", source_id: "", memo: jd.memo, lines: rows }); close(); if (jph && je) attachFileToRef(jph, "journal_entries", je.id); UI.toast("Post JE ສຳເລັດ", "ok"); after && after(); } catch (e) { UI.toast(e.message, "err"); } }); };
       renderRows();
     }});
   }
@@ -1914,7 +1916,7 @@
     const expAccts = Store.where("accounts", a => a.is_active !== 0 && !a.is_header && a.type === "Expense");
     const revAccts = Store.where("accounts", a => a.is_active !== 0 && !a.is_header && a.type === "Revenue");
     const labels = { receive: "ຮັບເງິນ", pay: "ຈ່າຍເງິນ", sale: "ຂາຍເງິນສົດ", buy: "ຊື້ເງິນສົດ", expense: "ຄ່າໃຊ້ຈ່າຍຄ້າງຈ່າຍ" };
-    const fields = [{ name: "amount", label: "ຈຳນວນເງິນ", type: "number" }, { name: "date", label: "ວັນທີ", type: "date" }, { name: "memo", label: "ລາຍລະອຽດ" }];
+    const fields = [{ name: "amount", label: "ຈຳນວນເງິນ", type: "number" }, { name: "date", label: "ວັນທີ", type: "date" }, { name: "memo", label: "ລາຍລະອຽດ" }, { name: "photo", label: "📎 ແນບຮູບ / ໃບບິນ (ທາງເລືອກ)", type: "file" }];
     if (kind !== "expense") fields.splice(1, 0, { name: "bank", label: "ບັນຊີເງິນ", type: "select", options: banks.map(b => ({ value: b.id, label: b.name })) });
     if (kind === "pay" || kind === "buy" || kind === "expense") fields.push({ name: "acct", label: "ໝວດຄ່າໃຊ້ຈ່າຍ", type: "select", options: Cat.accounts(expAccts, "expense").map(a => ({ value: a.code, label: Cat.label(a, "expense") })) });
     if (kind === "sale" || kind === "receive") fields.push({ name: "acct", label: "ໝວດລາຍຮັບ", type: "select", options: Cat.accounts(revAccts, "revenue").map(a => ({ value: a.code, label: Cat.label(a, "revenue") })) });
@@ -1926,7 +1928,7 @@
       else if (kind === "sale") lines = [{ account: bankGL, debit: amt, credit: 0, memo: d.memo }, { account: d.acct || "4100", debit: 0, credit: amt, memo: d.memo }];
       else if (kind === "pay" || kind === "buy") lines = [{ account: d.acct || "5200", debit: amt, credit: 0, memo: d.memo }, { account: bankGL, debit: 0, credit: amt, memo: d.memo }];
       else lines = [{ account: d.acct || "5200", debit: amt, credit: 0, memo: d.memo }, { account: "2100", debit: 0, credit: amt, memo: d.memo }];
-      guardedPost("journal", { date: d.date, memo: d.memo || labels[kind], lines }, () => { try { Acc.postJournal({ date: d.date, source_type: "QUICK", source_id: "", memo: d.memo || labels[kind], lines }); close(); UI.toast("ບັນທຶກ & Post ສຳເລັດ", "ok"); if (typeof gl === "function") gl(); } catch (e) { UI.toast(e.message, "err"); } }, { skipMemo: true });
+      guardedPost("journal", { date: d.date, memo: d.memo || labels[kind], lines }, () => { try { const je = Acc.postJournal({ date: d.date, source_type: "QUICK", source_id: "", memo: d.memo || labels[kind], lines }); close(); UI.toast("ບັນທຶກ & Post ສຳເລັດ", "ok"); if (d.photo && je) attachFileToRef(d.photo, "journal_entries", je.id); if (typeof gl === "function") gl(); } catch (e) { UI.toast(e.message, "err"); } }, { skipMemo: true });
     });
   }
 
@@ -3708,6 +3710,33 @@
     v.querySelectorAll("[data-del]").forEach(b => b.onclick = () => { const d = byId(b.dataset.del); UI.confirmDialog("ຍ້າຍ " + d.name + " ໄປຖັງຂີ້ເຫຍື້ອ? (ກູ້ຄືນໄດ້ " + DocBox.TRASH_DAYS + " ວັນ — ຫຼືລຶບຖາວອນເອງໃນຖັງຂີ້ເຫຍື້ອ)", () => { DocBox.trash(d.id, currentRole()); docs(); UI.toast("🗑 ຍ້າຍໄປຖັງຂີ້ເຫຍື້ອແລ້ວ", "ok"); }); });
   }
 
+  /* attach one photo / PDF to a record (used right after posting): shrinks big photos, stores like the document box (Drive in cloud mode, this browser otherwise) */
+  function attachFileToRef(file, refType, refId) {
+    const toast = (m, k) => { try { UI.toast(m, k); } catch (e) {} };
+    const save = (blob, name, mime) => {
+      const rd = new FileReader();
+      rd.onerror = () => toast("ອ່ານໄຟລ໌ບໍ່ໄດ້", "err");
+      rd.onload = () => {
+        const doc = Store.insert("documents", { name, size: blob.size, mime, folder_id: dcPickFolder("__auto", refType), tags: "", description: "", ref_type: refType, ref_id: refId, approvers: [], approval_step: 0, revision_note: "", status: "draft", created_role: currentRole(), drive_url: "", drive_dl: "", created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+        if (Store.mode === "cloud") {
+          Store.cloudCall("uploadFile", { name, mime, b64: String(rd.result).split(",")[1] || "" })
+            .then(d => { Store.update("documents", doc.id, { drive_url: d.url, drive_dl: d.download }); toast("ແນບຮູບແລ້ວ", "ok"); })
+            .catch(e => toast("ອັບໂຫລດຮູບບໍ່ສຳເລັດ: " + e.message, "err"));
+        } else if (docFileSet(doc.id, rd.result)) toast("ແນບຮູບແລ້ວ", "ok");
+        else { Store.remove("documents", doc.id); toast("ບ່ອນເກັບເຕັມ — ບໍ່ໄດ້ແນບຮູບ", "err"); }
+        Acc.audit("doc_upload", "documents", doc.id, name);
+      };
+      rd.readAsDataURL(blob);
+    };
+    if (/^image\//.test(file.type) && file.size > 400 * 1024 && typeof createImageBitmap === "function") {
+      createImageBitmap(file).then(bm => {
+        const k = Math.min(1, 1400 / Math.max(bm.width, bm.height)), cv = document.createElement("canvas"); cv.width = Math.round(bm.width * k); cv.height = Math.round(bm.height * k);
+        cv.getContext("2d").drawImage(bm, 0, 0, cv.width, cv.height);
+        cv.toBlob(b => b ? save(b, file.name.replace(/\.\w+$/, "") + ".jpg", "image/jpeg") : save(file, file.name, file.type), "image/jpeg", 0.75);
+      }).catch(() => save(file, file.name, file.type));
+    } else if (file.size > DOC_MAX_FILE && Store.mode !== "cloud") toast(file.name + " ໃຫຍ່ເກີນ 2MB", "warn");
+    else save(file, file.name, file.type || "application/octet-stream");
+  }
   /* ---------- 📎 ແນບເອກະສານໃສ່ໂມດູນອື່ນ ---------- */
   function attachDocsModal(refType, refId, refLabel) {
     const linked = docsFor(refType, refId);
